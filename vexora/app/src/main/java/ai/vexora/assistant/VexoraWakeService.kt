@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -39,6 +40,7 @@ class VexoraWakeService : Service() {
     @Volatile private var armed = false
     @Volatile private var activeRecorder: AudioRecord? = null
     private var worker: Thread? = null
+    private var cpuWakeLock: PowerManager.WakeLock? = null
 
     private val resumeTimeout = Runnable { resumeAfterResponse() }
 
@@ -72,6 +74,13 @@ class VexoraWakeService : Service() {
                 .build()
         }
         startForeground(NOTIFICATION_ID, notification)
+        // Keep the CPU awake while the user-started microphone session is active,
+        // including when the screen turns off. The lock is released on stop/destroy.
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        cpuWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "VEXORA:VoiceSession"
+        ).apply { setReferenceCounted(false); acquire() }
         val filter = IntentFilter().apply {
             addAction(ACTION_PAUSE)
             addAction(ACTION_RESUME)
@@ -172,6 +181,7 @@ class VexoraWakeService : Service() {
                         error("Mikrofon başlatılamadı.")
                     }
                     created.startRecording()
+                    sendListeningStatus()
                     recorder = created
                     activeRecorder = created
                 }
@@ -260,6 +270,13 @@ class VexoraWakeService : Service() {
         )
     }
 
+    private fun sendListeningStatus() {
+        sendBroadcast(
+            Intent(ACTION_LISTENING)
+                .setPackage(packageName)
+        )
+    }
+
     private fun sendError(message: String) {
         sendBroadcast(
             Intent(ACTION_ERROR)
@@ -312,6 +329,7 @@ class VexoraWakeService : Service() {
         handler.removeCallbacks(resumeTimeout)
         activeRecorder?.let { runCatching { it.stop() } }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseCpuWakeLock()
         stopSelf()
     }
 
@@ -326,7 +344,13 @@ class VexoraWakeService : Service() {
         }
     }
 
+    private fun releaseCpuWakeLock() {
+        cpuWakeLock?.let { lock -> if (lock.isHeld) lock.release() }
+        cpuWakeLock = null
+    }
+
     override fun onDestroy() {
+        releaseCpuWakeLock()
         running = false
         waitingForResponse = false
         handler.removeCallbacksAndMessages(null)
@@ -341,6 +365,7 @@ class VexoraWakeService : Service() {
         const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"
         const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
         const val ACTION_ERROR = "ai.vexora.assistant.VOICE_ERROR"
+        const val ACTION_LISTENING = "ai.vexora.assistant.VOICE_LISTENING"
         const val EXTRA_TEXT = "recognized_text"
         const val EXTRA_OWNER_VERIFIED = "owner_voice_verified"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
