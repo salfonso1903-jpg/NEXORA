@@ -179,6 +179,19 @@ class VexoraAccessibilityService : AccessibilityService() {
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    fun readVisibleLines(): List<String> {
+        val root = rootInActiveWindow ?: return emptyList()
+        val lines = LinkedHashSet<String>()
+        fun collect(node: AccessibilityNodeInfo?) {
+            if (node == null || node.isPassword) return
+            node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lines.add(it) }
+            node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lines.add(it) }
+            for (i in 0 until node.childCount) collect(node.getChild(i))
+        }
+        collect(root)
+        return lines.take(100)
+    }
+
     fun readVisibleText(): String {
         val root = rootInActiveWindow ?: return ""
         val lines = LinkedHashSet<String>()
