@@ -149,5 +149,8 @@ class VexoraAiClient(context: Context) {
         return generator.generateKey()
     }
 
-    companion object {\n        private const val KEY_ALIAS = "vexora_ai_api_key_v1"\n        private val executor = Executors.newSingleThreadExecutor()\n    }
+    companion object {
+        private const val KEY_ALIAS = "vexora_ai_api_key_v1"
+        private val executor = Executors.newSingleThreadExecutor()
+    }
 }
