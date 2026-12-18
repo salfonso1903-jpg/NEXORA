@@ -47,6 +47,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (::tts.isInitialized) tts.speak("Buradayım. Komutunu söyle.", TextToSpeech.QUEUE_FLUSH, null, "vexora-ready")
                 return
             }
+            if (intent?.action == VexoraWakeService.ACTION_ERROR) {
+                val error = intent.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
+                status.text = error
+                if (::tts.isInitialized) tts.speak(error, TextToSpeech.QUEUE_FLUSH, null, "vexora-error")
+                return
+            }
             val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
             if (spoken.isNotBlank()) {
                 heard.text = spoken
@@ -73,7 +79,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(0xFF58D7FF.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Sesli telefon asistanın"; textSize = 16f; gravity = Gravity.CENTER
+            text = "Çevrimdışı Türkçe sesli asistan"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
@@ -118,7 +124,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }, LinearLayout.LayoutParams(-1, 52))
         root.addView(TextView(this).apply {
-            text = "Örnek: WhatsApp aç • geri git • aşağı kaydır • ekranı oku • 07:30'a alarm kur"
+            text = "Başlamak için VEXORA de; sonra komutlarını söyle. Durdurmak için VEXORA dur de."
             textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF8196AE.toInt())
             setPadding(0, 22, 0, 0)
         })
@@ -126,6 +132,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val vf = IntentFilter().apply {
             addAction(VexoraWakeService.ACTION_COMMAND)
             addAction(VexoraWakeService.ACTION_READY)
+            addAction(VexoraWakeService.ACTION_ERROR)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
     }
