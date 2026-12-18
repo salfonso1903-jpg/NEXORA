@@ -457,7 +457,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "yapikredi", "yapi kredi", "vakif", "halkbank", "qnb", "denizbank",
             "kuveyt", "albaraka", "enpara", "papara", "ininal", "paycell", "tosla",
             "finans", "mobilbank", "cepmatik", "wallet", "odeme", "payment",
-            "com.turkiye", "com.akbank", "com.garanti", "com.ykb", "com.ziraat"
+            "teb", "hsbc", "sekerbank", "fibabanka", "odeabank", "aktifbank",
+            "burgan", "alternatifbank", "anadolubank", "turkishbank",
+            "com.turkiye", "com.akbank", "com.garanti", "com.ykb", "com.ziraat",
+            "com.teb", "com.hsbc", "com.ing"
         )
         return markers.any { identity.contains(norm(it)) }
     }
