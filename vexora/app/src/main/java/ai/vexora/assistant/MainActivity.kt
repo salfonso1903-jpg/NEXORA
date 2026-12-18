@@ -353,7 +353,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val plan = steps.mapIndexed { index, step -> (index + 1).toString() + ". " + describeAiStep(step) }
             .joinToString("\n")
         android.app.AlertDialog.Builder(this)
-            .setTitle("Gölge Modu • işlem provası")
+            .setTitle(if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu • işlem provası" else "İşlem öncesi onay")
             .setMessage(reply + "\n\nPlan:\n" + plan + "\n\nHenüz hiçbir işlem yapılmadı. Onaylıyor musun?")
             .setPositiveButton("Onayla ve uygula") { _, _ ->
                 executeAiSteps(steps, 0, mutableListOf()) { feedback ->
@@ -409,7 +409,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (safeSteps.isEmpty()) {
                 respond(reply)
-            } else if (prefs.getBoolean("shadow_mode", false)) {
+            } else if (prefs.getBoolean("shadow_mode", false) ||
+                safeSteps.any { requiresExternalActionConfirmation(it) }) {
                 showShadowPlan(reply, safeSteps)
             } else {
                 executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
@@ -417,6 +418,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+    private fun requiresExternalActionConfirmation(step: Pair<String, String>): Boolean {
+        if (step.first != "tap_text") return false
+        val target = norm(step.second)
+        val highImpactLabels = listOf(
+            "gonder", "send", "paylas", "share", "yayinla", "publish", "post",
+            "sil", "delete", "remove", "onayla", "confirm", "odeme yap", "ode",
+            "pay", "satin al", "buy", "transferi tamamla",
+            "takip et", "follow", "begeni", "like", "yorum yap", "comment",
+            "engelle", "block", "repost", "retweet"
+        )
+        return highImpactLabels.any { target.contains(norm(it)) }
+    }
+
+    private fun isBankFinalActionLabel(value: String): Boolean {
+        val target = norm(value)
+        val terms = listOf(
+            "gonder", "send", "onayla", "confirm", "islemi tamamla",
+            "transferi tamamla", "havale yap", "eft yap", "para transferini yap",
+            "odemeyi yap", "ode", "pay"
+        )
+        return terms.any { target.contains(norm(it)) }
     }
 
     private fun isRecognizedFinancialApp(packageName: String): Boolean {
@@ -616,8 +640,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçtim." }
             "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
                 ?: "Ekrandaki metni okuyamadım."
-            "tap_text" -> if (accessibility?.clickUniqueText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda bulamadım."
-            "type_text" -> if (accessibility?.typeIntoUnambiguousField(value) == true) "Metni yazdım." else "Metni yazmak için önce bir alan seç."
+            "tap_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty()) &&
+                isBankFinalActionLabel(value)) {
+                "Mobil bankacılıkta para gönderme veya ödeme son onayını VEXORA yapmaz. Son adımı bankanın ekranında sen tamamlamalısın."
+            } else if (accessibility?.clickUniqueText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda tek ve güvenli olarak bulamadım."
+            "type_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty())) {
+                "Güvenlik için VEXORA mobil bankacılık ekranlarına metin yazmıyor. Tutar ve alıcı bilgilerini bankanın uygulamasına kendin gir."
+            } else if (accessibility?.typeIntoUnambiguousField(value) == true) "Metni yazdım." else "Metni yazmak için tek ve açık bir alan bulunamadı."
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             else -> null
