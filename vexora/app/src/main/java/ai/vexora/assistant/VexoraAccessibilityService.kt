@@ -21,6 +21,7 @@ class VexoraAccessibilityService : AccessibilityService() {
     }
 
     private var backgroundTts: TextToSpeech? = null
+    private val onlineAi by lazy { VexoraAiClient(this) }
     private val commandReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (MainActivity.isActivityVisible) return
@@ -46,6 +47,56 @@ class VexoraAccessibilityService : AccessibilityService() {
 
     private fun speakBackground(message: String) {
         backgroundTts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-background")
+    }
+
+    private fun handleOnlineBackgroundCommand(raw: String) {
+        if (!onlineAi.isConfigured()) {
+            speakBackground("Çevrim içi yapay zekâ bağlantısı kurulmamış. VEXORA ayarlarından API bağlantısını kur.")
+            return
+        }
+        val screen = readVisibleText().take(1800)
+        val prompt = """
+            Kullanıcı VEXORA'ya şu sesli komutu verdi: $raw
+            Görünür ekran metni: ${screen.ifBlank { "Ekran metni alınamadı." }}
+            Komutu çevrim içi olarak değerlendir. Yalnızca şu JSON biçiminde cevap ver:
+            {"say":"kısa Türkçe yanıt","steps":[{"action":"none","value":""}]}
+            Tek bir güvenli sonraki adım seç. İzin verilen eylemler: none, open_app, back, home,
+            scroll_up, scroll_down, read_screen, tap_text, type_text.
+            Ekranda olmayan öğeyi tahmin etme. Mesaj gönderme, ödeme, satın alma, silme veya
+            hesap değişikliği yapma. Bu işlemlerde yalnızca taslak/öneri sun ve onay iste.
+        """.trimIndent()
+        speakBackground("Çevrim içi yapay zekâya bağlanıyorum.")
+        onlineAi.complete(prompt, org.json.JSONArray(), emptyList()) { response ->
+            val parsed = runCatching { org.json.JSONObject(response) }.getOrNull()
+            if (parsed == null) {
+                speakBackground(response.take(500))
+                return@complete
+            }
+            val say = parsed.optString("say").takeIf { it.isNotBlank() }.orEmpty()
+            val step = parsed.optJSONArray("steps")?.optJSONObject(0)
+            val action = step?.optString("action", "none") ?: "none"
+            val value = step?.optString("value", "").orEmpty()
+            val result = when (action) {
+                "open_app" -> {
+                    val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                    val target = normalizeLabel(value)
+                    val app = apps.firstOrNull { normalizeLabel(packageManager.getApplicationLabel(it).toString()) == target }
+                        ?: apps.firstOrNull { normalizeLabel(packageManager.getApplicationLabel(it).toString()).contains(target) && target.length > 2 }
+                    val launch = app?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+                    if (launch != null) { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); "Uygulamayı açtım." }
+                    else "Uygulamayı bulamadım."
+                }
+                "back" -> if (back()) "Geri gittim." else "Geri komutunu uygulayamadım."
+                "home" -> if (home()) "Ana ekrana döndüm." else "Ana ekrana dönemedim."
+                "scroll_up" -> if (scrollUp()) "Yukarı kaydırdım." else "Kaydıramadım."
+                "scroll_down" -> if (scrollDown()) "Aşağı kaydırdım." else "Kaydıramadım."
+                "read_screen" -> readVisibleText().take(1000).ifBlank { "Ekranı okuyamadım." }
+                "tap_text" -> if (clickUniqueText(value)) "Ekrandaki öğeye dokundum." else "Öğeyi güvenle bulamadım."
+                "type_text" -> if (typeIntoUnambiguousField(value)) "Metni yazdım." else "Güvenli bir metin alanı bulamadım."
+                else -> ""
+            }
+            speakBackground(listOf(say, result).filter { it.isNotBlank() }.joinToString(" "))
+        }
     }
 
     private fun handleBackgroundCommand(raw: String) {
@@ -96,7 +147,7 @@ class VexoraAccessibilityService : AccessibilityService() {
                     speakBackground("${packageManager.getApplicationLabel(match)} uygulamasını açıyorum.")
                 } else speakBackground("$appName uygulamasını bulamadım.")
             }
-            else -> speakBackground("Bu komut için VEXORA ana ekranını açman veya yapay zekâ bağlantısını kullanman gerekiyor.")
+            else -> handleOnlineBackgroundCommand(raw)
         }
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
