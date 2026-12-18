@@ -498,11 +498,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     return@postDelayed
                 }
                 listenHandler.postDelayed({
-                    val selectedContact = listOf(
-                        contact,
-                        contact.replace(Regex("""(?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "")
-                    ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-                        .firstOrNull { accessibility.clickUniqueText(it) }
+                    val selectedContact = contact.takeIf { accessibility.clickUniqueText(it) }
                     if (selectedContact == null) {
                         onComplete("“$contact” kişisini tek ve kesin sonuç olarak bulamadım. Benzer isimli kişiye yanlışlıkla mesaj gitmesin diye durdurdum.")
                         return@postDelayed
