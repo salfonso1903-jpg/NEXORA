@@ -557,39 +557,170 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
      * Free on-device command fallback. This is deliberately rule-based rather
      * than pretending a cloud LLM is available without an API subscription.
      */
+    /**
+     * Zero-cost local command router. Phone actions run on-device before any
+     * optional cloud request is considered.
+     */
     private fun runOfflineAssistant(userText: String): Boolean {
-        val command = norm(userText)
-            .removePrefix("hey vexora ")
-            .removePrefix("vexora ")
-            .trim()
+        val command = VexoraCommandRules.normalize(userText)
+            .removePrefix("hey vexora ").removePrefix("hey veksora ")
+            .removePrefix("vexora ").removePrefix("veksora ").trim()
+
+        fun openSystemPage(action: String, label: String): Boolean {
+            return try {
+                startActivity(Intent(action))
+                respond("$label ayarlarını açtım.")
+                true
+            } catch (_: Exception) {
+                respond("$label ayarları bu cihazda açılamadı.")
+                true
+            }
+        }
+
         when {
-            command in setOf("geri", "geri git", "geri don", "onceki sayfa") -> {
-                respond("Başka uygulamada geri tuşuna basmak Android tarafından normal uygulamalara açılan bir yetki değildir. Uygulamanın kendi geri düğmesini kullan.")
-                return true
+            command in setOf("geri", "geri git", "geri don", "onceki sayfa", "geri tusu") -> {
+                respond(VexoraAccessibilityService.perform("back")); return true
             }
             command in setOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") -> {
-                respond(openHomeScreen())
+                val result = VexoraAccessibilityService.perform("home")
+                if (result.startsWith("Telefon kontrolu kapali")) respond(openHomeScreen()) else respond(result)
                 return true
             }
-            command.contains("asagi kaydir") || command == "kaydir asagi" -> {
-                respond("Başka uygulamada genel kaydırma Android tarafından izin verilen bir işlem değil. Uygulamanın kendi kaydırma alanını kullan.")
+            command.contains("son uygulamalar") || command in setOf("uygulama degistir", "son uygulamalari ac") -> {
+                respond(VexoraAccessibilityService.perform("recents")); return true
+            }
+            command.contains("bildirim paneli") || command in setOf("bildirimleri ac", "bildirimleri goster", "bildirim panelini ac") -> {
+                respond(VexoraAccessibilityService.perform("notifications")); return true
+            }
+            command.contains("hizli ayarlar") || command.contains("hizli ayarlari ac") -> {
+                respond(VexoraAccessibilityService.perform("quick_settings")); return true
+            }
+            command in setOf("asagi kaydir", "kaydir asagi", "ekrani asagi kaydir", "sayfayi asagi kaydir") -> {
+                respond(VexoraAccessibilityService.perform("scroll_down")); return true
+            }
+            command in setOf("yukari kaydir", "kaydir yukari", "ekrani yukari kaydir", "sayfayi yukari kaydir") -> {
+                respond(VexoraAccessibilityService.perform("scroll_up")); return true
+            }
+            command in setOf("ekrani oku", "ekranda ne yaziyor", "sayfayi oku", "ne yaziyor ekranda") -> {
+                respond(VexoraAccessibilityService.perform("read_screen")); return true
+            }
+            command.startsWith("tikla ") || command.startsWith("bas ") || command.startsWith("sec ") || command.startsWith("ekrandaki ") -> {
+                val target = command.removePrefix("ekrandaki ").removePrefix("tikla ")
+                    .removePrefix("bas ").removePrefix("sec ").trim()
+                    .removeSuffix(" butonuna").removeSuffix(" dugmesine")
+                if (target.isBlank()) respond("Hangi düğmeye dokunmamı istediğini söyle.")
+                else {
+                    val action = { respond(VexoraAccessibilityService.perform("tap_text", target)) }
+                    val step = "tap_text" to target
+                    if (requiresExternalActionConfirmation(step)) {
+                        showAgentStepConfirmation("Bu düğmeye dokunmadan önce onayını istiyorum.", step, action) {
+                            respond("İşlem iptal edildi.")
+                        }
+                    } else action()
+                }
                 return true
             }
-            command.contains("yukari kaydir") || command == "kaydir yukari" -> {
-                respond("Başka uygulamada genel kaydırma Android tarafından izin verilen bir işlem değil. Uygulamanın kendi kaydırma alanını kullan.")
+            command.startsWith("metin yaz ") || command.startsWith("yazi yaz ") || command.startsWith("yaz ") -> {
+                val textToWrite = command.removePrefix("metin yaz ").removePrefix("yazi yaz ").removePrefix("yaz ").trim()
+                respond(VexoraAccessibilityService.perform("type_text", textToWrite)); return true
+            }
+            command.startsWith("internette ara ") || command.startsWith("google da ara ") ||
+                command.startsWith("webde ara ") || command.startsWith("internette bul ") -> {
+                val query = command.substringAfter(" ara ", "").ifBlank { command.substringAfter("internette bul ", "") }.trim()
+                if (query.isBlank()) respond("Ne aramamı istediğini söyle.")
+                else try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+                    respond("İnternette $query aramasını açtım.")
+                } catch (_: Exception) { respond("İnternet araması açılamadı.") }
                 return true
             }
-            command in setOf("ekrani oku", "ekranda ne yaziyor", "sayfayi oku") -> {
-                respond("Ekran metni otomatik okunamaz. Metni kopyalayıp VEXORA sohbetine yapıştırabilir veya Android paylaş menüsünden paylaşabilirsin.")
+            command.startsWith("haritada ara ") || command.startsWith("haritada bul ") ||
+                command.startsWith("yol tarifi ") || command.startsWith("navigasyon ") -> {
+                val query = command.substringAfter("haritada ara ", "")
+                    .ifBlank { command.substringAfter("haritada bul ", "") }
+                    .ifBlank { command.substringAfter("yol tarifi ", "") }
+                    .ifBlank { command.substringAfter("navigasyon ", "") }.trim()
+                if (query.isBlank()) respond("Haritada hangi yeri arayayım?")
+                else try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query))))
+                    respond("Haritada $query aramasını açtım.")
+                } catch (_: Exception) { respond("Harita uygulaması açılamadı.") }
                 return true
             }
-            command.endsWith(" ac") -> {
-                val appName = command.removeSuffix(" ac")
-                    .removeSuffix(" uygulamasini")
-                    .trim()
+            command in setOf("kamera ac", "kamerayi ac", "fotograf cek", "fotograf makinesini ac") -> {
+                return try {
+                    startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE))
+                    respond("Kamerayı açtım. Fotoğrafı çekip kaydetmeyi sen onaylayabilirsin.")
+                    true
+                } catch (_: Exception) { respond("Kamera açılamadı."); true }
+            }
+            command in setOf("wifi ayarlari", "wifi ayarlarini ac", "kablosuz ag ayarlari") ->
+                return openSystemPage(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi")
+            command in setOf("bluetooth ayarlari", "bluetooth ayarlarini ac") ->
+                return openSystemPage(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth")
+            command in setOf("konum ayarlari", "konumu ac", "konum ayarlarini ac") ->
+                return openSystemPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Konum")
+            command in setOf("telefon ayarlari", "ayarlari ac", "sistem ayarlari") ->
+                return openSystemPage(Settings.ACTION_SETTINGS, "Telefon")
+            command in setOf("ekran ayarlari", "goruntu ayarlari") ->
+                return openSystemPage(Settings.ACTION_DISPLAY_SETTINGS, "Ekran")
+            command in setOf("ses ayarlari", "ses ayarlarini ac") ->
+                return openSystemPage(Settings.ACTION_SOUND_SETTINGS, "Ses")
+            command in setOf("erisilebilirlik ayarlari", "telefon kontrolunu etkinlestir") ->
+                return openSystemPage(Settings.ACTION_ACCESSIBILITY_SETTINGS, "Erişilebilirlik")
+            command in setOf("ucak modu ayarlari", "ucak modunu ac") ->
+                return openSystemPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Uçak modu")
+            command.startsWith("zamanlayici ") || command.startsWith("geri sayim ") -> {
+                val minutes = Regex("(\\d{1,3})\\s*(dakika|dk)").find(command)?.groupValues?.get(1)?.toIntOrNull()
+                if (minutes == null || minutes !in 1..1440) respond("Zamanlayıcıyı örneğin 10 dakika olarak söyle.")
+                else try {
+                    startActivity(Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                        putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    })
+                    respond("$minutes dakikalık zamanlayıcıyı ayarlamak için saat uygulamasını açtım.")
+                } catch (_: Exception) { respond("Zamanlayıcı açılamadı.") }
+                return true
+            }
+            command.startsWith("sms yaz ") || command.startsWith("mesaj yaz ") ||
+                command.startsWith("sms gonder ") || command.startsWith("mesaj gonder ") -> {
+                val body = command.removePrefix("sms yaz ").removePrefix("mesaj yaz ")
+                    .removePrefix("sms gonder ").removePrefix("mesaj gonder ").trim()
+                if (body.isBlank()) respond("Mesaj metnini söyle.")
+                else try {
+                    startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", body))
+                    respond("Mesaj taslağını açtım. Alıcıyı seçip göndermeden önce kontrol et.")
+                } catch (_: Exception) { respond("Mesaj uygulaması açılamadı.") }
+                return true
+            }
+            command in setOf("bildirimleri oku", "son bildirimleri oku", "bildirim ozetini oku") -> {
+                val raw = getSharedPreferences("vexora_notifications", MODE_PRIVATE).getString("recent", "[]")
+                val items = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+                val summary = (0 until minOf(items.length(), 8)).mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    listOf(item.optString("title").take(100), item.optString("text").take(180))
+                        .filter { it.isNotBlank() }.joinToString(": ").takeIf { it.isNotBlank() }
+                }
+                respond(if (summary.isEmpty()) "Okunabilir bildirim bulamadım. Önce Android bildirim erişiminden VEXORA'ya izin ver."
+                    else "Son bildirimlerin: " + summary.joinToString(". "))
+                return true
+            }
+            command.startsWith("alarm kur ") || command.startsWith("saat ") -> {
+                setAlarm(userText); return true
+            }
+            command.startsWith("ara ") || command.startsWith("telefon et ") || command.startsWith("numarayi ara ") -> {
+                dial(userText.substringAfter(' ').filter { it.isDigit() || it == '+' }); return true
+            }
+            command.contains("instagram") && (command.contains("reels") || command.contains("reel") || command.contains("kisa video")) -> {
+                openInstagramReels(); return true
+            }
+            command.endsWith(" ac") || command.endsWith(" uygulamasini ac") ||
+                command.endsWith(" uygulamayi ac") || command.endsWith(" uygulamasina gir") ||
+                command.endsWith(" uygulamaya gir") || command.endsWith(" gir") || command.startsWith("ac ") -> {
+                val appName = cleanAppQuery(command)
                 if (appName.isBlank()) return false
                 respond(if (launchApp(appName, announce = false)) "$appName uygulamasını açtım."
-                    else "$appName uygulamasını bulamadım.")
+                    else "$appName uygulamasını bulamadım. Yüklü uygulamaların arasından adını kontrol et.")
                 return true
             }
         }
