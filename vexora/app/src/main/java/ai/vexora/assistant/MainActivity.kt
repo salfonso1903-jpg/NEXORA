@@ -30,6 +30,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
+        tts.setSpeechRate(prefs.getFloat("speech_rate", 1.0f))
+        tts.setPitch(prefs.getFloat("speech_pitch", 0.9f))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -60,6 +62,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(mic, LinearLayout.LayoutParams(-1, 58))
         root.addView(Button(this).apply {
+            text = "VEXORA ayarları"
+            setOnClickListener { showVexoraSettings() }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
             text = "Telefon kontrol iznini aç"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }, LinearLayout.LayoutParams(-1, 52))
@@ -71,6 +77,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
+    }
+
+    private fun showVexoraSettings() {
+        val options = arrayOf("Konuşma hızını azalt", "Konuşma hızını artır", "Ses tonunu kalınlaştır", "Ses tonunu incelt")
+        android.app.AlertDialog.Builder(this).setTitle("VEXORA ayarları").setItems(options) { _, which ->
+            val key = if (which < 2) "speech_rate" else "speech_pitch"
+            val defaultValue = if (key == "speech_rate") 1.0f else 0.9f
+            val delta = if (which % 2 == 0) -0.1f else 0.1f
+            val min = if (key == "speech_rate") 0.7f else 0.7f
+            val max = if (key == "speech_rate") 1.4f else 1.3f
+            val value = (prefs.getFloat(key, defaultValue) + delta).coerceIn(min, max)
+            prefs.edit().putFloat(key, value).apply()
+            if (key == "speech_rate") tts.setSpeechRate(value) else tts.setPitch(value)
+            respond("Ses ayarını değiştirdim.")
+        }.show()
     }
 
     private fun listen() {
