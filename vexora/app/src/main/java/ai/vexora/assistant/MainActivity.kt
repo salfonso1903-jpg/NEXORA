@@ -31,6 +31,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
