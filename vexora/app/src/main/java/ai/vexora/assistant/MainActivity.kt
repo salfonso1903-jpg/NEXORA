@@ -993,10 +993,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 else -> digits
             }
             if (international.length < 10) {
-                onComplete("\${match.name} kişisinin telefon numarası WhatsApp için uygun görünmüyor.")
+                onComplete("${match.name} kişisinin telefon numarası WhatsApp için uygun görünmüyor.")
                 return
             }
-            val link = Uri.parse("https://wa.me/$international?text=\${Uri.encode(message)}")
+            val link = Uri.parse("https://wa.me/$international?text=${Uri.encode(message)}")
             val intent = Intent(Intent.ACTION_VIEW, link).apply {
                 setPackage("com.whatsapp")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1005,7 +1005,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 if (intent.resolveActivity(packageManager) == null) {
                     startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else startActivity(intent)
-                onComplete("\${match.name} için WhatsApp sohbetini ve mesaj taslağını açtım. Göndermeden önce alıcıyı ve metni kontrol edip Gönder'e sen bas.")
+                onComplete("${match.name} için WhatsApp sohbetini ve mesaj taslağını açtım. Göndermeden önce alıcıyı ve metni kontrol edip Gönder'e sen bas.")
             } catch (_: Exception) {
                 onComplete("WhatsApp sohbeti açılamadı. Mesaj taslağı: $message")
             }
@@ -1150,14 +1150,14 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun execute(raw: String) {
         val cmd = norm(raw).removePrefix("hey vexora ").removePrefix("vexora ")
-        if (cmd in listOf("dur", "islemi durdur", "iptal", "vazgec")) {
+        if (cmd in listOf("dur", "sus", "sessiz ol", "konusma", "yeter", "islemi durdur", "iptal", "vazgec")) {
             paused = true
             continuousMode = false
             listenHandler.removeCallbacksAndMessages(null)
             stopService(Intent(this, VexoraWakeService::class.java))
             recognizer?.cancel()
             tts.stop()
-            status.text = "Durdurdum. Yeniden başlatmak için sürekli dinlemeyi başlat."
+            status.text = "Tamam, sustum. Yeniden başlatmak için VEXORA etkinleştir düğmesine bas."
             mic.isEnabled = true
             return
         }
