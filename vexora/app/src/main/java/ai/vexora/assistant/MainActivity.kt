@@ -120,6 +120,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { enrollOwnerVoice() }
         }, LinearLayout.LayoutParams(-1, 54))
         root.addView(Button(this).apply {
+            text = "Banka hesabı bul / en uygun bakiyeyi öner"
+            setOnClickListener { showBankAccountSourcePicker() }
+        }, LinearLayout.LayoutParams(-1, 54))
+        root.addView(Button(this).apply {
             text = "VEXORA ayarları"
             setOnClickListener { showVexoraSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
@@ -222,6 +226,60 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addAction(VexoraWakeService.ACTION_ERROR)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
+    }
+
+    private fun showBankAccountSourcePicker() {
+        val service = VexoraAccessibilityService.instance
+        if (service == null) {
+            respond("Önce VEXORA telefon kontrol iznini Android Erişilebilirlik ayarlarından etkinleştir.")
+            return
+        }
+        val activePackage = service.activePackageName()
+        if (activePackage.isBlank() || !isRecognizedFinancialApp(activePackage)) {
+            respond("Önce desteklediğin banka uygulamasını kendin aç. Sonra bu düğmeye tekrar bas.")
+            return
+        }
+        val amountInput = EditText(this).apply {
+            hint = "Gönderilecek tutar (ör. 1250,50)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Uygun hesap bakiyesini bul")
+            .setMessage("VEXORA yalnızca bankanın erişilebilir ekranda gösterdiği hesap ve kullanılabilir bakiye bilgilerini cihazında inceler. Ekran metni hiçbir yapay zekâ servisine gönderilmez.")
+            .setView(amountInput)
+            .setPositiveButton("Hesapları karşılaştır") { _, _ ->
+                val requested = BankAccountReader.parseAmount(amountInput.text.toString())
+                if (requested == null || requested <= 0.0) {
+                    respond("Geçerli bir tutar gir. Örnek: 1250,50")
+                    return@setPositiveButton
+                }
+                val lines = service.readVisibleLines()
+                val accounts = BankAccountReader.readCandidates(lines)
+                    .filter { it.currency == "TRY" && it.availableBalance >= requested }
+                    .sortedBy { it.availableBalance }
+                if (accounts.isEmpty()) {
+                    val any = BankAccountReader.readCandidates(lines)
+                    val reason = if (any.isEmpty())
+                        "Bu banka ekranında güvenilir kullanılabilir bakiye bulamadım. Hesaplar veya bakiye erişilebilir metin olarak sunulmuyor olabilir."
+                    else
+                        "Okuyabildiğim hesaplarda $requested TL tutarını karşılayan doğrulanmış TL bakiyesi yok."
+                    respond(reason + " Yanlış hesap önermemek için seçim yapmadım.")
+                    return@setPositiveButton
+                }
+                val best = accounts.first()
+                val details = accounts.take(6).joinToString("\n") {
+                    "• ${it.accountName}: ${BankAccountReader.formatTry(it.availableBalance)} TL"
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("En uygun hesap önerisi")
+                    .setMessage("İstenen tutar: ${BankAccountReader.formatTry(requested)} TL\n\nEn düşük yeterli kullanılabilir bakiyesi olan hesap:\n${best.accountName} — ${BankAccountReader.formatTry(best.availableBalance)} TL\n\nDiğer uygun hesaplar:\n$details\n\nBu yalnızca ekranda okunabilen bilgilere dayalı öneridir. Hesabı bankanın içinde sen seç; alıcıyı, tutarı ve transferin son onayını kendin doğrula.")
+                    .setPositiveButton("Tamam", null)
+                    .show()
+                status.text = "En uygun görünen hesabı buldum: ${best.accountName}. Banka ekranında seçimi sen yap."
+                if (::tts.isInitialized) tts.speak(status.text, TextToSpeech.QUEUE_FLUSH, null, "vexora-bank-choice")
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     private fun dp(value: Int): Int =
