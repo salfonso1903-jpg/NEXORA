@@ -1,6 +1,12 @@
 package ai.vexora.assistant
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.speech.tts.TextToSpeech
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Bundle
@@ -14,7 +20,85 @@ class VexoraAccessibilityService : AccessibilityService() {
             private set
     }
 
-    override fun onServiceConnected() { super.onServiceConnected(); instance = this }
+    private var backgroundTts: TextToSpeech? = null
+    private val commandReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (MainActivity.isActivityVisible) return
+            val command = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
+            if (command.isBlank()) return
+            handleBackgroundCommand(command)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        backgroundTts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) backgroundTts?.language = Locale("tr", "TR")
+        }
+        val filter = IntentFilter(VexoraWakeService.ACTION_COMMAND)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(commandReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(commandReceiver, filter)
+        }
+    }
+
+    private fun speakBackground(message: String) {
+        backgroundTts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-background")
+    }
+
+    private fun handleBackgroundCommand(raw: String) {
+        val command = normalizeLabel(raw)
+            .removePrefix("hey vexora ").removePrefix("vexora ").trim()
+        when {
+            command in listOf("dur", "vexora dur", "iptal", "dinlemeyi durdur") -> {
+                stopService(Intent(this, VexoraWakeService::class.java))
+                speakBackground("Dinlemeyi durdurdum.")
+            }
+            command in listOf("geri", "geri git", "geri don") ->
+                speakBackground(if (back()) "Geri gidiyorum." else "Geri komutunu uygulayamadım.")
+            command in listOf("ana ekran", "ana ekrana don", "ana sayfa") ->
+                speakBackground(if (home()) "Ana ekrana dönüyorum." else "Ana ekran komutu uygulanamadı.")
+            command in listOf("son uygulamalar", "uygulama degistir") ->
+                speakBackground(if (recents()) "Son uygulamaları açıyorum." else "Bu işlem yapılamadı.")
+            command.contains("bildirim paneli") || command == "bildirimleri ac" ->
+                speakBackground(if (notifications()) "Bildirimleri açıyorum." else "Bildirimler açılamadı.")
+            command.contains("hizli ayarlar") ->
+                speakBackground(if (quickSettings()) "Hızlı ayarları açıyorum." else "Hızlı ayarlar açılamadı.")
+            command.contains("asagi kaydir") || command == "kaydir" ->
+                speakBackground(if (scrollDown()) "Aşağı kaydırıyorum." else "Kaydıramadım.")
+            command.contains("yukari kaydir") ->
+                speakBackground(if (scrollUp()) "Yukarı kaydırıyorum." else "Kaydıramadım.")
+            command.startsWith("ekrani oku") || command == "ne yaziyor" || command == "sayfayi oku" -> {
+                val text = readVisibleText()
+                speakBackground(if (text.isBlank()) "Ekrandaki yazıları okuyamadım." else text.take(1000))
+            }
+            command.startsWith("tikla ") || command.startsWith("bas ") || command.startsWith("sec ") -> {
+                val target = command.substringAfter(' ').trim()
+                speakBackground(if (clickUniqueText(target)) "$target öğesine dokunuyorum." else "$target öğesini tek ve güvenli biçimde bulamadım.")
+            }
+            command.startsWith("yaz ") || command.startsWith("metin yaz ") -> {
+                val value = raw.substringAfter("yaz ", "").trim()
+                speakBackground(if (value.isNotBlank() && typeIntoUnambiguousField(value)) "Metni yazdım." else "Metni güvenli bir yazı alanına yerleştiremedim.")
+            }
+            command.startsWith("ac ") || command.endsWith(" uygulamasini ac") ||
+                command.endsWith(" uygulamasına aç") || command.endsWith(" gir") -> {
+                val appName = command.removePrefix("ac ").removeSuffix(" uygulamasini ac")
+                    .removeSuffix(" uygulamasına aç").removeSuffix(" gir").trim()
+                val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                val match = apps.firstOrNull { normalizeLabel(packageManager.getApplicationLabel(it).toString()) == appName }
+                    ?: apps.firstOrNull { normalizeLabel(packageManager.getApplicationLabel(it).toString()).contains(appName) && appName.length > 2 }
+                val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) }
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    speakBackground("${packageManager.getApplicationLabel(match)} uygulamasını açıyorum.")
+                } else speakBackground("$appName uygulamasını bulamadım.")
+            }
+            else -> speakBackground("Bu komut için VEXORA ana ekranını açman veya yapay zekâ bağlantısını kullanman gerekiyor.")
+        }
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
@@ -206,6 +290,10 @@ class VexoraAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(commandReceiver) } catch (_: Exception) {}
+        backgroundTts?.stop()
+        backgroundTts?.shutdown()
+        backgroundTts = null
         if (instance === this) instance = null
         super.onDestroy()
     }
