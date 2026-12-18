@@ -79,9 +79,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
                 } else {
+                    paused = false
                     val si = Intent(this@MainActivity, VexoraWakeService::class.java)
                     if (Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si)
-                    status.text = "VEXORA aktif. Durdurmak için VEXORA dur de."
+                    status.text = "VEXORA aktif. Komutlarını söyleyebilirsin."
                 }
             }
         }
@@ -142,6 +143,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                paused = false
                 val serviceIntent = Intent(this, VexoraWakeService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 status.text = "VEXORA aktif. Komutlarını söyleyebilirsin."
@@ -306,6 +308,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         })
     }
 
@@ -339,9 +342,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         when {
             cmd.startsWith("hatirla ") || cmd.startsWith("bunu hatirla ") ||
                 cmd.startsWith("not al ") || cmd.startsWith("bunu kaydet ") -> {
-                val phrase = commandText.substringAfter(' ', "").trim()
-                    .removePrefix("hatırla ").removePrefix("not al ")
-                    .removePrefix("bunu hatırla ").removePrefix("bunu kaydet ").trim()
+                val phrase = commandText.replace(
+                    Regex("^(bunu\\s+)?(hatırla|not al|kaydet)\\s+", RegexOption.IGNORE_CASE), ""
+                ).trim()
                 if (phrase.isBlank()) respond("Neyi hatırlamamı istediğini söyle.")
                 else {
                     val saved = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toMutableSet()
@@ -359,8 +362,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 return
             }
             cmd.startsWith("unut ") || cmd.startsWith("bunu unut ") -> {
-                val needle = commandText.substringAfter(' ', "").trim()
-                    .removePrefix("unut ").removePrefix("bunu unut ").trim()
+                val needle = commandText.replace(
+                    Regex("^(bunu\\s+)?unut\\s+", RegexOption.IGNORE_CASE), ""
+                ).trim()
                 val saved = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toMutableSet()
                 val match = saved.firstOrNull { norm(it).contains(norm(needle)) }
                 if (match != null) {
