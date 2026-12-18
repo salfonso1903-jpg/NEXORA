@@ -413,11 +413,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
         val normalized = norm(raw)
         val looksLikeWhatsAppMessage = normalized.contains("whatsapp") &&
-            Regex("""mesaj\\s+(at|gonder|yaz)""").containsMatchIn(normalized)
+            Regex("""mesaj\s+(at|gonder|yaz)""").containsMatchIn(normalized)
         if (!looksLikeWhatsAppMessage) return false
 
         val pattern = Regex(
-            """whatsapp(?:['’](?:a|ta|tan|dan)|a|ta|tan|dan)?\\s+(?:uygulamasina\\s+)?(?:gir\\s*,?\\s*)?(.+?)\\s+mesaj\\s+(?:at|gönder|gonder)\\s*[:,]?\\s*(.+)$""",
+            """whatsapp(?:['’](?:a|ta|tan|dan)|a|ta|tan|dan)?\s+(?:uygulamasina\s+)?(?:gir\s*,?\s*)?(.+?)\s+mesaj\s+(?:at|gönder|gonder)\s*[:,]?\s*(.+)$""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         val match = pattern.find(raw)
@@ -429,7 +429,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         contact = contact.replace(Regex("""['’]?(?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
         var message = match.groupValues[2].trim()
         message = message.replace(
-            Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\\s*[:,]?\\s*""", RegexOption.IGNORE_CASE),
+            Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\s*[:,]?\s*""", RegexOption.IGNORE_CASE),
             ""
         ).trim()
         val normalizedContact = norm(contact)
