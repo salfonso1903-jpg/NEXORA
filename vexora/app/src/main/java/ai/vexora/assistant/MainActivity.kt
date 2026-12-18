@@ -527,7 +527,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                     if (current == null || !current.isWhatsAppForeground() ||
                                         !current.visibleTextContains(selectedContact) || !current.visibleTextContains(message)) {
                                         onComplete("WhatsApp ekranı değiştiği için mesajı göndermedim.")
-                                    } else if (current.clickAnyUniqueText(listOf("Gönder", "Send"))) {
+                                    } else if (current.clickExactText("Gönder") || current.clickExactText("Send")) {
                                         onComplete("WhatsApp'taki Gönder düğmesine bastım. Teslim durumunu WhatsApp konuşmasından kontrol et.")
                                     } else {
                                         onComplete("Mesaj taslağı hazır. Gönder düğmesini güvenle ayırt edemediğim için göndermedim; WhatsApp'ta kendin gönderebilirsin.")
