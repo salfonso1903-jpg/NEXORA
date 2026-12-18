@@ -1362,6 +1362,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 val appName = cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac").removeSuffix(" ac").trim()
                 if (!launchApp(appName)) respond("$appName uygulamasını bulamadım.")
             }
+            cmd.endsWith(" gir") || cmd.endsWith(" uygulamasina gir") -> {
+                val appName = cmd.removeSuffix(" uygulamasina gir")
+                    .removeSuffix(" gir")
+                    .replace(Regex("['’][ae]$"), "")
+                    .trim()
+                if (appName.isBlank() || !launchApp(appName)) {
+                    respond("$appName uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
+                }
+            }
             else -> if (!launchApp(cmd)) askAi(raw)
         }
     }
