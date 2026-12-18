@@ -183,8 +183,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 respond(if (service?.clickText(target) == true) "$target öğesine dokunuyorum." else "$target yazısını ekranda bulamadım.")
             }
             cmd.startsWith("yaz ") || cmd.startsWith("metin yaz ") -> {
-                val value = raw.substringAfter(' ').trim().removePrefix("metin ")
-                respond(if (service?.typeText(value) == true) "Metni yazdım." else "Metin yazılamadı. Önce yazı alanını seç.")
+                val value = if (cmd.startsWith("metin yaz ")) raw.substringAfter("metin yaz ", "") else raw.substringAfter("yaz ", "")
+                respond(if (service?.typeText(value.trim()) == true) "Metni yazdım." else "Metin yazılamadı. Önce yazı alanını seç.")
             }
             cmd.startsWith("alarm kur ") || cmd.startsWith("saat ") -> setAlarm(raw)
             cmd.startsWith("ara ") || cmd.startsWith("telefon et ") || cmd.startsWith("numarayi ara ") ->
