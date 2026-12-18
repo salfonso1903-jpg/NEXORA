@@ -30,6 +30,9 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify Sherpa dependency resolution
+        working-directory: vexora
+        run: gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
       - name: Build debug APK
         working-directory: vexora
         run: gradle --no-daemon assembleDebug
