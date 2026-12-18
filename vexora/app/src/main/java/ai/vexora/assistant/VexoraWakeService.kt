@@ -226,9 +226,14 @@ class VexoraWakeService : Service() {
 
     private fun handleRecognizedSpeech(words: String, ownerVerified: Boolean) {
         if (!running) return
-        // While TTS is speaking, ignore recognition unless the user says the
-        // wake phrase. This allows barge-in without treating the assistant's
-        // own spoken answer as a command.
+        // Emergency stop words are always accepted, including while TTS is speaking.
+        if (VexoraCommandRules.isStopCommand(words) || isStopPhrase(words)) {
+            sendCommand("VEXORA dur", false)
+            stopSession()
+            return
+        }
+        // While TTS is speaking, ignore ordinary recognition unless the user says
+        // the wake phrase. Stop words above remain an immediate interrupt.
         if (waitingForResponse) {
             if (!containsWakePhrase(words)) return
             waitingForResponse = false
@@ -324,12 +329,8 @@ class VexoraWakeService : Service() {
             .replace("ı", "i")
             .trim()
 
-    private fun isStopPhrase(value: String): Boolean {
-        val normalized = normalize(value)
-        return normalized == "dur" || normalized == "vexora dur" ||
-            normalized == "hey vexora dur" || normalized == "veksora dur" ||
-            normalized.endsWith(" vexora dur") || normalized.endsWith(" veksora dur")
-    }
+    private fun isStopPhrase(value: String): Boolean =
+        VexoraCommandRules.isStopCommand(value)
 
     private fun stopSession() {
         running = false
