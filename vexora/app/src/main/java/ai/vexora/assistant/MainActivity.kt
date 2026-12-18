@@ -79,7 +79,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(0xFF58D7FF.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Çevrimdışı Türkçe sesli asistan"; textSize = 16f; gravity = Gravity.CENTER
+            text = "Türkçe sesli kişisel asistan"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
