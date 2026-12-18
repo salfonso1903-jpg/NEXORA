@@ -18,6 +18,7 @@ android {
     }
 }
 dependencies {
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.1") {
         exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
     }
