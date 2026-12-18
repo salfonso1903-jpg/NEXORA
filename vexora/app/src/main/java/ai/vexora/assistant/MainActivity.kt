@@ -73,10 +73,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                     ?.activePackageName().orEmpty()
                 val financialAppForeground = foregroundPackage.isNotBlank() &&
                     isRecognizedFinancialApp(foregroundPackage)
-                val voiceMatched = intent?.getBooleanExtra(
-                    VexoraWakeService.EXTRA_OWNER_VERIFIED, false
-                ) == true
-                if (financialAppForeground || !voiceMatched) {
+                // Voice similarity is not reliable enough to gate everyday commands.
+                // Keep device-owner verification for financial apps, but let ordinary
+                // app/navigation/message commands run even when the speaker model misses.
+                if (financialAppForeground) {
                     authenticateOwnerForCommand(spoken)
                 } else {
                     execute(spoken)
