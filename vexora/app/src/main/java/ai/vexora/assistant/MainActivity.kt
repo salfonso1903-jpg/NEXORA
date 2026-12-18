@@ -435,12 +435,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun isBankFinalActionLabel(value: String): Boolean {
         val target = norm(value)
-        val terms = listOf(
-            "gonder", "send", "onayla", "confirm", "islemi tamamla",
-            "transferi tamamla", "havale yap", "eft yap", "para transferini yap",
-            "odemeyi yap", "ode", "pay"
+        val finalLabels = listOf(
+            "gonder", "send", "para gonder", "send money",
+            "islemi onayla", "onayla ve gonder", "transferi tamamla",
+            "havale islemini tamamla", "eft islemini tamamla",
+            "odemeyi onayla", "confirm transfer", "confirm payment",
+            "submit transfer", "pay now", "islemi bitir"
         )
-        return terms.any { target.contains(norm(it)) }
+        return finalLabels.any { target == norm(it) }
     }
 
     private fun isRecognizedFinancialApp(packageName: String): Boolean {
