@@ -8,30 +8,39 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.EndpointRule
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizer
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.concurrent.thread
 
 /**
- * Foreground voice-command session.
- * Recognition pauses while VEXORA speaks to avoid transcribing its own TTS reply.
- * The platform recognizer is not an offline hardware wake-word detector.
+ * Always-on user-started local Turkish speech session.
+ * Speech is transcribed on-device with Sherpa-ONNX; audio is not sent to a speech cloud.
+ * The first spoken command must include VEXORA. Afterwards, commands continue until stopped.
  */
 class VexoraWakeService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var running = false
-    private var armed = false
-    private var waitingForResponse = false
-    private var restartPending = false
-    private var retryDelayMs = 700L
+    @Volatile private var running = false
+    @Volatile private var waitingForResponse = false
+    @Volatile private var armed = false
+    @Volatile private var activeRecorder: AudioRecord? = null
+    private var worker: Thread? = null
+
+    private val resumeTimeout = Runnable { resumeAfterResponse() }
 
     private val sessionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,7 +58,7 @@ class VexoraWakeService : Service() {
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("VEXORA aktif")
-                .setContentText("Sesli komut oturumu açık. Durdurmak için “VEXORA dur” de.")
+                .setContentText("Türkçe ses tanıma cihazında çalışıyor. Başlamak için VEXORA de.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
                 .build()
@@ -57,7 +66,7 @@ class VexoraWakeService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setContentTitle("VEXORA aktif")
-                .setContentText("Sesli komut oturumu açık.")
+                .setContentText("Türkçe ses tanıma cihazında çalışıyor.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
                 .build()
@@ -68,8 +77,11 @@ class VexoraWakeService : Service() {
             addAction(ACTION_RESUME)
             addAction(ACTION_STOP)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(sessionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(sessionReceiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(sessionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(sessionReceiver, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -81,102 +93,141 @@ class VexoraWakeService : Service() {
         if (!running) {
             running = true
             waitingForResponse = false
-            retryDelayMs = 700L
-            startRecognition()
+            armed = false
+            worker = thread(start = true, name = "VEXORA-Turkish-ASR") { runRecognitionLoop() }
         }
         return START_STICKY
     }
 
-    private fun startRecognition() {
-        if (!running || waitingForResponse || restartPending) return
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            scheduleRestart(5000L)
-            return
-        }
+    private fun runRecognitionLoop() {
+        var recognizer: OnlineRecognizer? = null
+        var stream: OnlineStream? = null
+        var recorder: AudioRecord? = null
         try {
-            if (recognizer == null) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                recognizer?.setRecognitionListener(listener)
+            val modelDir = "turkish-asr"
+            val config = OnlineRecognizerConfig(
+                featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                modelConfig = OnlineModelConfig(
+                    transducer = OnlineTransducerModelConfig(
+                        encoder = "$modelDir/encoder.int8.onnx",
+                        decoder = "$modelDir/decoder.int8.onnx",
+                        joiner = "$modelDir/joiner.int8.onnx"
+                    ),
+                    tokens = "$modelDir/tokens.txt",
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                    modelType = "zipformer2"
+                ),
+                endpointConfig = EndpointConfig(
+                    rule1 = EndpointRule(false, 2.4f, 0.0f),
+                    rule2 = EndpointRule(true, 0.85f, 0.0f),
+                    rule3 = EndpointRule(false, 0.0f, 18.0f)
+                ),
+                enableEndpoint = true,
+                decodingMethod = "greedy_search"
+            )
+            recognizer = OnlineRecognizer(assetManager = assets, config = config)
+            stream = recognizer.createStream()
+            val bufferSamples = SAMPLE_RATE / 10
+            val pcm = ShortArray(bufferSamples)
+            val minBytes = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBytes <= 0) error("Mikrofon bu ses biçimini desteklemiyor.")
+
+            while (running) {
+                if (waitingForResponse) {
+                    if (recorder != null) {
+                        runCatching { recorder.stop() }
+                        recorder.release()
+                        recorder = null
+                        activeRecorder = null
+                        stream?.let { recognizer.reset(it) }
+                    }
+                    Thread.sleep(80)
+                    continue
+                }
+
+                if (recorder == null) {
+                    val created = AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBytes * 2, bufferSamples * 4)
+                    )
+                    if (created.state != AudioRecord.STATE_INITIALIZED) {
+                        created.release()
+                        error("Mikrofon başlatılamadı.")
+                    }
+                    created.startRecording()
+                    recorder = created
+                    activeRecorder = created
+                }
+
+                val count = recorder.read(pcm, 0, pcm.size)
+                if (count <= 0 || waitingForResponse || !running) continue
+                val samples = FloatArray(count) { pcm[it] / 32768.0f }
+                val currentStream = stream ?: continue
+                val currentRecognizer = recognizer ?: continue
+                currentStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
+                while (currentRecognizer.isReady(currentStream)) {
+                    currentRecognizer.decode(currentStream)
+                }
+
+                if (currentRecognizer.isEndpoint(currentStream)) {
+                    val recognized = currentRecognizer.getResult(currentStream).text.trim()
+                    currentRecognizer.reset(currentStream)
+                    if (recognized.isNotBlank()) handleRecognizedSpeech(recognized)
+                }
             }
-            val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            }
-            recognizer?.startListening(request)
         } catch (_: SecurityException) {
+            sendError("Mikrofon izni yok. VEXORA için mikrofon iznini aç.")
             stopSession()
-        } catch (_: Exception) {
-            scheduleRestart(retryDelayMs)
+        } catch (e: Exception) {
+            if (running) {
+                sendError("Çevrimdışı ses modeli başlatılamadı: ${e.message ?: "bilinmeyen hata"}")
+                stopSession()
+            }
+        } finally {
+            if (recorder != null) {
+                runCatching { recorder.stop() }
+                recorder.release()
+            }
+            activeRecorder = null
+            runCatching { stream?.release() }
+            runCatching { recognizer?.release() }
         }
     }
 
-    private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) { retryDelayMs = 700L }
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
-        override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() {}
-
-        override fun onError(error: Int) {
-            if (!running || waitingForResponse) return
-            val delay = when (error) {
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1800L
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                    stopSession()
-                    return
-                }
-                SpeechRecognizer.ERROR_NETWORK,
-                SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                SpeechRecognizer.ERROR_SERVER -> 2500L
-                else -> retryDelayMs
-            }
-            scheduleRestart(delay)
-            retryDelayMs = (retryDelayMs * 2).coerceAtMost(8000L)
+    private fun handleRecognizedSpeech(words: String) {
+        if (!running || waitingForResponse) return
+        if (isStopPhrase(words)) {
+            sendCommand("VEXORA dur")
+            stopSession()
+            return
         }
-
-        override fun onResults(results: Bundle?) {
-            if (!running || waitingForResponse) return
-            val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                ?.firstOrNull().orEmpty().trim()
-            if (isStopPhrase(words)) {
-                sendCommand("VEXORA dur")
-                stopSession()
-                return
-            }
-            if (!armed) {
-                if (containsWakePhrase(words)) {
-                    armed = true
-                    val command = removeWakePhrase(words)
-                    if (command.isBlank()) {
-                        waitingForResponse = true
-                        sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
-                        handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
-                    } else {
-                        waitingForResponse = true
-                        sendCommand(command)
-                        handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
-                    }
-                } else {
-                    scheduleRestart(350L)
-                }
-                return
-            }
-            if (words.isNotBlank()) {
-                waitingForResponse = true
-                sendCommand(words)
-                // If the UI was closed or destroyed, don't leave recognition paused forever.
-                handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
+        if (!armed) {
+            if (!containsWakePhrase(words)) return
+            armed = true
+            val command = removeWakePhrase(words)
+            waitingForResponse = true
+            if (command.isBlank()) {
+                sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
             } else {
-                scheduleRestart(350L)
+                sendCommand(command)
             }
+            handler.removeCallbacks(resumeTimeout)
+            handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
+            return
         }
-
-        override fun onPartialResults(partialResults: Bundle?) {}
-        override fun onEvent(eventType: Int, params: Bundle?) {}
+        waitingForResponse = true
+        sendCommand(words)
+        handler.removeCallbacks(resumeTimeout)
+        handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
     }
 
     private fun sendCommand(words: String) {
@@ -187,36 +238,25 @@ class VexoraWakeService : Service() {
         )
     }
 
+    private fun sendError(message: String) {
+        sendBroadcast(
+            Intent(ACTION_ERROR)
+                .setPackage(packageName)
+                .putExtra(EXTRA_TEXT, message)
+        )
+    }
+
     private fun pauseForResponse() {
         if (!running) return
         waitingForResponse = true
-        restartPending = false
-        handler.removeCallbacksAndMessages(null)
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        try { recognizer?.destroy() } catch (_: Exception) {}
-        recognizer = null
-        handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
+        handler.removeCallbacks(resumeTimeout)
+        handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
     }
 
     private fun resumeAfterResponse() {
         if (!running) return
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(resumeTimeout)
         waitingForResponse = false
-        restartPending = false
-        startRecognition()
-    }
-
-    private fun scheduleRestart(delayMs: Long) {
-        if (!running || waitingForResponse || restartPending) return
-        restartPending = true
-        handler.postDelayed({
-            restartPending = false
-            if (running && !waitingForResponse) {
-                try { recognizer?.destroy() } catch (_: Exception) {}
-                recognizer = null
-                startRecognition()
-            }
-        }, delayMs)
     }
 
     private fun containsWakePhrase(value: String): Boolean {
@@ -238,40 +278,38 @@ class VexoraWakeService : Service() {
             .trim()
 
     private fun isStopPhrase(value: String): Boolean {
-        val normalized = Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
-            .replace("\\p{Mn}+".toRegex(), "")
-            .replace("ı", "i")
-            .trim()
+        val normalized = normalize(value)
         return normalized == "dur" || normalized == "vexora dur" ||
-            normalized == "hey vexora dur" || normalized.endsWith(" vexora dur")
+            normalized == "hey vexora dur" || normalized == "veksora dur" ||
+            normalized.endsWith(" vexora dur") || normalized.endsWith(" veksora dur")
     }
 
     private fun stopSession() {
         running = false
         waitingForResponse = false
-        restartPending = false
-        handler.removeCallbacksAndMessages(null)
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        try { recognizer?.destroy() } catch (_: Exception) {}
-        recognizer = null
+        handler.removeCallbacks(resumeTimeout)
+        activeRecorder?.let { runCatching { it.stop() } }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "VEXORA sesli asistan", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "VEXORA çevrimdışı sesli asistan",
+                NotificationManager.IMPORTANCE_LOW
+            )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     override fun onDestroy() {
         running = false
+        waitingForResponse = false
         handler.removeCallbacksAndMessages(null)
+        activeRecorder?.let { runCatching { it.stop() } }
         try { unregisterReceiver(sessionReceiver) } catch (_: Exception) {}
-        try { recognizer?.cancel() } catch (_: Exception) {}
-        try { recognizer?.destroy() } catch (_: Exception) {}
-        recognizer = null
         super.onDestroy()
     }
 
@@ -280,10 +318,12 @@ class VexoraWakeService : Service() {
     companion object {
         const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"
         const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
+        const val ACTION_ERROR = "ai.vexora.assistant.VOICE_ERROR"
         const val EXTRA_TEXT = "recognized_text"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
         const val ACTION_PAUSE = "ai.vexora.assistant.PAUSE_VOICE"
         const val ACTION_RESUME = "ai.vexora.assistant.RESUME_VOICE"
+        private const val SAMPLE_RATE = 16000
         private const val CHANNEL_ID = "vexora_voice"
         private const val NOTIFICATION_ID = 4102
         private const val RESPONSE_TIMEOUT_MS = 45000L
