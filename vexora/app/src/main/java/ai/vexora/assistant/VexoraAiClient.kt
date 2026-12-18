@@ -32,21 +32,25 @@ class VexoraAiClient(context: Context) {
             val result = runCatching {
                 val token = getValidAccessToken()
                 val messages = JSONArray()
-                for (i in 0 until conversation.length()) {
+                val historyStart = (conversation.length() - VexoraRequestPolicy.MAX_HISTORY_MESSAGES).coerceAtLeast(0)
+                for (i in historyStart until conversation.length()) {
                     val item = conversation.optJSONObject(i) ?: continue
                     val role = item.optString("role")
                     val text = item.optString("content")
-                    if (role in listOf("user", "assistant") && text.isNotBlank()) {
+                    if (VexoraRequestPolicy.isValidMessage(role, text)) {
                         messages.put(JSONObject().put("role", role).put("content", text))
                     }
                 }
                 val prompt = buildString {
-                    append(userText)
-                    if (memories.isNotEmpty()) {
+                    append(VexoraRequestPolicy.trimUserText(userText))
+                    val safeMemories = memories.take(VexoraRequestPolicy.MAX_MEMORY_ITEMS)
+                    if (safeMemories.isNotEmpty()) {
                         append("\n\nKullanıcının daha önce kaydettiği bağlam (yalnızca sorarsa kullan):\n")
-                        append(memories.take(30).joinToString("\n") { "- " + it.take(300) })
+                        append(safeMemories.joinToString("\n") {
+                            "- " + it.take(VexoraRequestPolicy.MAX_MEMORY_ITEM_CHARS)
+                        })
                     }
-                }
+                }.take(10000)
                 messages.put(JSONObject().put("role", "user").put("content", prompt))
                 val connection = (URL(endpoint()).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
