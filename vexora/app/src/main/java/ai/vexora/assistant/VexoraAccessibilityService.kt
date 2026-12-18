@@ -170,7 +170,7 @@ class VexoraAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return ""
         val lines = LinkedHashSet<String>()
         fun collect(node: AccessibilityNodeInfo?) {
-            if (node == null) return
+            if (node == null || node.isPassword) return
             node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lines.add(it) }
             node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lines.add(it) }
             for (i in 0 until node.childCount) collect(node.getChild(i))
