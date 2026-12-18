@@ -405,6 +405,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else listenHandler.postDelayed({ executeAiSteps(steps, index + 1, feedback, onComplete) }, 850L)
     }
 
+    /**
+     * Local command path for the most common WhatsApp phrasing. This path does
+     * not require an AI API key and never sends without the in-app confirmation.
+     * Example: "WhatsApp'a gir Ahmet'e mesaj at: Merhaba, nasılsın?"
+     */
+    private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
+        val normalized = norm(raw)
+        val looksLikeWhatsAppMessage = normalized.contains("whatsapp") &&
+            Regex("""mesaj\\s+(at|gonder|yaz)""").containsMatchIn(normalized)
+        if (!looksLikeWhatsAppMessage) return false
+
+        val pattern = Regex(
+            """whatsapp(?:['’](?:a|ta|tan|dan)|a|ta|tan|dan)?\\s+(?:uygulamasina\\s+)?(?:gir\\s*,?\\s*)?(.+?)\\s+mesaj\\s+(?:at|gönder|gonder)\\s*[:,]?\\s*(.+)$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val match = pattern.find(raw)
+        if (match == null) {
+            respond("Kişiyi ve mesajı şu şekilde söyle: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
+            return true
+        }
+        var contact = match.groupValues[1].trim().trim(',', ':', ';', ' ')
+        contact = contact.replace(Regex("""['’]?(?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
+        var message = match.groupValues[2].trim()
+        message = message.replace(
+            Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\\s*[:,]?\\s*""", RegexOption.IGNORE_CASE),
+            ""
+        ).trim()
+        val normalizedContact = norm(contact)
+        if (contact.isBlank() || normalizedContact in setOf("su kisi", "su kisiye", "bu kisi", "bu kisiye", "birine", "kisi")) {
+            respond("Hangi kişiye mesaj atacağımı belirt. Örneğin: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
+            return true
+        }
+        if (message.isBlank()) {
+            respond("Mesaj metni eksik. Mesajı da söylemelisin.")
+            return true
+        }
+        val payload = JSONObject().put("contact", contact).put("message", message).toString()
+        val step = "whatsapp_draft" to payload
+        if (prefs.getBoolean("shadow_mode", false)) {
+            showShadowPlan("WhatsApp mesaj taslağı hazırlanacak. Henüz mesaj gönderilmeyecek.", listOf(step))
+        } else {
+            prepareWhatsAppDraft(payload) { feedback -> respond(feedback) }
+        }
+        return true
+    }
+
     private fun prepareWhatsAppDraft(payload: String, onComplete: (String) -> Unit) {
         val request = runCatching { JSONObject(payload) }.getOrNull()
         val contact = request?.optString("contact")?.trim().orEmpty()
@@ -651,6 +697,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Gölge Modu kapatıldı.")
             return
         }
+        if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (prefs.getBoolean("shadow_mode", false)) {
             askAi(raw)
             return
