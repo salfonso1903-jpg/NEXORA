@@ -747,3 +747,77 @@ input::placeholder,textarea::placeholder{color:#6f83a5}
  #view-overview .action-node small{font-size:7px!important}
  #view-overview .integration-ribbon span,#view-overview .integration-ribbon span b{font-size:7px!important}
 }
+
+/* FINAL MOBILE CANVAS: keep the same complete three-column cockpit; scale the whole desktop composition to the phone width. */
+@media(max-width:700px){
+ html,body{margin:0!important;width:100%!important;overflow-x:hidden!important;background:#07101f!important}
+ .app-shell{
+  display:grid!important;
+  grid-template-columns:190px 810px!important;
+  width:1000px!important;min-width:1000px!important;
+  zoom:.69!important;min-height:100vh!important;
+ }
+ .sidebar{
+  display:flex!important;position:relative!important;inset:auto!important;
+  width:190px!important;min-width:190px!important;height:auto!important;
+  min-height:100vh!important;padding:20px 10px 14px!important;
+  overflow:visible!important;transform:none!important;
+ }
+ .brand{justify-content:flex-start!important;padding:0 8px 20px!important;gap:8px!important}
+ .brand>span:last-child{display:block!important}
+ .workspace-label{display:block!important;font-size:8px!important}
+ .nav-list{display:flex!important;flex-direction:column!important;gap:4px!important;margin-top:10px!important}
+ .nav-item{display:flex!important;justify-content:flex-start!important;padding:9px 8px!important;font-size:12px!important;gap:8px!important}
+ .nav-item span,.nav-item b{display:inline!important}
+ .sidebar-bottom{display:block!important}
+ .main-area{display:flex!important;width:810px!important;min-width:810px!important}
+ .mobile-menu{display:none!important}
+ .topbar{height:48px!important;padding:0 18px!important}
+ .breadcrumbs{font-size:11px!important}
+ .secure-label{display:inline!important}
+ .page-wrap{width:100%!important;max-width:none!important;padding:14px 16px 22px!important}
+ #view-overview.active{
+  display:grid!important;
+  grid-template-columns:150px minmax(400px,1fr) 190px!important;
+  grid-template-rows:auto auto auto auto!important;
+  gap:10px!important;align-items:stretch!important;
+ }
+ #view-overview>.page-heading{grid-column:1/-1!important;grid-row:1!important;display:flex!important;align-items:center!important;justify-content:space-between!important}
+ #view-overview .agent-panel{grid-column:1!important;grid-row:2!important}
+ #view-overview .crm-overview{grid-column:1!important;grid-row:3!important}
+ #view-overview .engine-panel{grid-column:2!important;grid-row:2/4!important;min-width:0!important}
+ #view-overview .task-panel{grid-column:3!important;grid-row:2!important}
+ #view-overview .communication-panel{grid-column:3!important;grid-row:3!important}
+ #view-overview .campaign-panel{grid-column:3!important;grid-row:4!important}
+ #view-overview .pulse-panel-dark{display:none!important}
+ #view-overview>.integration-ribbon{grid-column:1/-1!important;grid-row:5!important}
+ #view-overview .dashboard-grid,#view-overview .lower-grid,#view-overview .futurion-bottom-grid{display:contents!important}
+ #view-overview>.assistant-panel,#view-overview .hero-strip,#view-overview>.crm-metrics{display:none!important}
+ #view-overview .task-panel .task-mini-stats,#view-overview .task-panel .table-wrap,#view-overview .task-panel .panel-foot{display:none!important}
+ #view-overview .neon-panel{padding:10px!important;border-radius:9px!important}
+ #view-overview .panel-heading h2{font-size:12px!important}
+ #view-overview .panel-heading p{font-size:8px!important}
+ #view-overview .eyebrow{font-size:7px!important;letter-spacing:1.4px!important}
+ #view-overview .source-row{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px!important}
+ #view-overview .source-node{padding:9px 4px!important}
+ #view-overview .source-node b{font-size:17px!important}
+ #view-overview .source-node span{font-size:7px!important}
+ #view-overview .source-node small{font-size:6px!important}
+ #view-overview .brain-node{min-height:105px!important;max-width:245px!important;margin:12px auto!important}
+ #view-overview .brain-glow{font-size:39px!important}
+ #view-overview .brain-node b{font-size:10px!important}
+ #view-overview .brain-node small{font-size:8px!important}
+ #view-overview .action-row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important}
+ #view-overview .action-node{min-height:45px!important;padding:7px!important}
+ #view-overview .action-node:last-child{grid-column:1/-1!important;max-width:68%!important}
+ #view-overview .action-node strong{font-size:7px!important}
+ #view-overview .action-node small{font-size:6px!important}
+ #view-overview .agent-tiles{grid-template-columns:1fr!important}
+ #view-overview .agent-tile strong{font-size:7px!important}
+ #view-overview .agent-tile small{font-size:6px!important}
+ #view-overview .crm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #view-overview .crm-kpis small,#view-overview .crm-kpis em{font-size:6px!important}
+ #view-overview .crm-kpis b{font-size:12px!important}
+ #view-overview .integration-ribbon>div:last-child{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:5px!important}
+ #view-overview .integration-ribbon span,#view-overview .integration-ribbon span b{font-size:6px!important}
+}
