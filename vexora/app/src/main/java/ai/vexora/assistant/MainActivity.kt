@@ -131,7 +131,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .replace("\\p{Mn}+".toRegex(), "").replace("ı", "i").trim()
 
     private fun execute(raw: String) {
-        val cmd = norm(raw)
+        val cmd = norm(raw).removePrefix("hey vexora ").removePrefix("vexora ")
+        if (cmd in listOf("dur", "islemi durdur", "iptal", "vazgec")) {
+            paused = true
+            recognizer?.cancel()
+            tts.stop()
+            status.text = "Durdurdum. Devam etmek için VEXORA devam et de."
+            mic.isEnabled = true
+            return
+        }
+        if (cmd in listOf("devam et", "devam", "yeniden dinle")) {
+            paused = false
+            respond("Devam ediyorum. Komutunu bekliyorum.")
+            return
+        }
+        if (paused) {
+            respond("Duraklatıldım. VEXORA devam et diyebilirsin.")
+            return
+        }
         val service = VexoraAccessibilityService.instance
         when {
             cmd in listOf("dur", "vexora dur", "islemi durdur", "iptal", "vazgec", "vaz gec", "sus", "konusmayi kes") -> {
