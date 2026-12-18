@@ -465,39 +465,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAiSettings() {
-        val fields = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 8, 28, 0)
-        }
-        val endpoint = EditText(this).apply {
-            hint = "API adresi (OpenAI uyumlu)"
-            setSingleLine(true)
-            setText(aiClient.endpoint())
-        }
-        val model = EditText(this).apply {
-            hint = "Model adı"
-            setSingleLine(true)
-            setText(aiClient.model())
-        }
-        val key = EditText(this).apply {
-            hint = if (aiClient.isConfigured()) "API anahtarı kayıtlı (değiştirmek için gir)" else "API anahtarı"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        fields.addView(endpoint)
-        fields.addView(model)
-        fields.addView(key)
         android.app.AlertDialog.Builder(this)
-            .setTitle("VEXORA yapay zekâ bağlantısı")
-            .setMessage("VEXORA çevrim içi çalışır. HTTPS adresi, model adı ve API anahtarı gerekir. API anahtarı Android Keystore ile şifrelenerek cihazda saklanır. ChatGPT aboneliği API kullanım ücretini kapsamaz.")
-            .setView(fields)
-            .setPositiveButton("Kaydet") { _, _ ->
-                runCatching {
-                    aiClient.saveConfig(endpoint.text.toString(), model.text.toString(), key.text.toString())
-                }.onSuccess { respond("Yapay zekâ bağlantı ayarlarını kaydettim.") }
-                    .onFailure { respond("Ayar kaydedilemedi: ${it.message}") }
-            }
-            .setNegativeButton("İptal", null)
+            .setTitle("VEXORA çevrim içi yapay zekâ")
+            .setMessage("VEXORA güvenli bulut bağlantısına ayarlı. OpenAI API anahtarı uygulamada veya APK içinde tutulmaz; Supabase sunucu gizli ayarlarında saklanır. Sunucu modeli: gpt-4o-mini. API anahtarı henüz sunucuya eklenmediyse bağlantı kurulamaz. ChatGPT aboneliği API kullanım ücretini kapsamaz.")
+            .setPositiveButton("Tamam", null)
             .show()
     }
 
