@@ -135,6 +135,7 @@ class VexoraAccessibilityService : AccessibilityService() {
             .filter { it.length > 1 }
             .distinct()
             .take(60)
+            .toList()
         return if (lines.isEmpty()) "Ekranda okunabilir metin bulamadım."
         else "Ekranda gördüklerim: " + lines.joinToString(". ").take(2500)
     }
