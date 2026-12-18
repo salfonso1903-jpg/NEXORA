@@ -399,20 +399,29 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             requestPermissions(missing.toTypedArray(), 21)
             return
         }
-        respond("Temel izinler hazır. VEXORA erişilebilirlik izni istemez; desteklenen işlemleri Android'in resmî ekranları ve paylaşım menüleri üzerinden yapar.")
+        respond("Mikrofon ve bildirim izinleri hazır. Ekranda gezinme, dokunma, kaydırma ve yazı yazma gibi gelişmiş işlemler için Android Ayarlar > Erişilebilirlik bölümünden VEXORA telefon kontrolünü ayrıca sen etkinleştirebilirsin.")
     }
 
     private fun showNativeIntegrations() {
-        val options = arrayOf("Uygulama izinleri", "Bildirim erişimi ayarları", "Varsayılan asistan ayarları")
+        val options = arrayOf("Uygulama izinleri", "Bildirim erişimi ayarları", "Varsayılan asistan ayarları", "Ekranda dokunma/kaydırma/yazma izni")
         android.app.AlertDialog.Builder(this).setTitle("Android entegrasyonları")
             .setItems(options) { _, which ->
                 val action = when (which) {
                     0 -> Settings.ACTION_APPLICATION_DETAILS_SETTINGS
                     1 -> Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
-                    else -> if (Build.VERSION.SDK_INT >= 29) Settings.ACTION_VOICE_INPUT_SETTINGS else Settings.ACTION_SETTINGS
+                    2 -> if (Build.VERSION.SDK_INT >= 29) Settings.ACTION_VOICE_INPUT_SETTINGS else Settings.ACTION_SETTINGS
+                    else -> Settings.ACTION_ACCESSIBILITY_SETTINGS
                 }
                 val intent = if (which == 0) Intent(action, Uri.parse("package:$packageName")) else Intent(action)
-                runCatching { startActivity(intent) }.onFailure { respond("Bu ayar sayfası cihazında açılamadı.") }
+                if (which == 3) {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("VEXORA telefon kontrolü")
+                        .setMessage("Bu isteğe bağlı Android izni; ekrandaki metinleri cihazda okumaya, görünür düğmelere dokunmaya, metin alanlarına yazmaya ve kaydırmaya yardımcı olur. Yalnızca sen etkinleştirirsen çalışır. Banka/ödeme uygulamalarında ekran okuma, dokunma ve yazma işlemleri güvenlik için engellenir. Ekran metni bu hizmet tarafından buluta gönderilmez. Android ayarlarında VEXORA'yı kendin açmalısın.")
+                        .setPositiveButton("Android ayarlarını aç") { _, _ -> runCatching { startActivity(intent) } }
+                        .setNegativeButton("Vazgeç", null).show()
+                } else {
+                    runCatching { startActivity(intent) }.onFailure { respond("Bu ayar sayfası cihazında açılamadı.") }
+                }
             }.setNegativeButton("Kapat", null).show()
     }
 
@@ -445,10 +454,16 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAiSettings() {
+        val enabled = prefs.getBoolean("cloud_ai_enabled", false)
         android.app.AlertDialog.Builder(this)
-            .setTitle("VEXORA çevrim içi yapay zekâ")
-            .setMessage("VEXORA güvenli bulut bağlantısını kullanır. OpenAI API anahtarı uygulamada veya APK içinde tutulmaz; Supabase sunucu gizli ayarlarında saklanır. Model sunucu tarafından seçilir. İnternet ve geçerli Supabase oturumu gerekir. API kullanımı ChatGPT aboneliğinden ayrıdır ve ayrıca ücretlendirilebilir.")
-            .setPositiveButton("Tamam", null)
+            .setTitle("VEXORA ücretsiz/yerel çalışma")
+            .setMessage("Türkçe ses tanıma ve telefon komutları cihazda çalışır; bunlar için OpenAI API kredisi gerekmez. Genel sohbeti buluttaki modele göndermek API kredisi tüketebilir ve ChatGPT aboneliğine dahil değildir. Güvenli olması için çevrim içi bağlantı varsayılan olarak kapalıdır. Şu an: " + if (enabled) "AÇIK" else "KAPALI")
+            .setPositiveButton(if (enabled) "Ücretli bulut bağlantısını kapat" else "Bulut bağlantısını aç (ücret doğabilir)") { _, _ ->
+                val next = !prefs.getBoolean("cloud_ai_enabled", false)
+                prefs.edit().putBoolean("cloud_ai_enabled", next).apply()
+                respond(if (next) "Çevrim içi yapay zekâyı açtım. API kullanım ücreti çıkabilir." else "Çevrim içi yapay zekâyı kapattım. VEXORA yerel komutlarla ücretsiz çalışacak.")
+            }
+            .setNegativeButton("Kapat", null)
             .show()
     }
 
@@ -728,8 +743,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun askAi(userText: String) {
-        if (!aiClient.isConfigured()) {
-            respond("VEXORA çevrim içi yapay zekâ bağlantısı bekliyor. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresini, modelini ve API anahtarını kaydet.")
+        if (!prefs.getBoolean("cloud_ai_enabled", false)) {
+            respond("Bu isteği cihaz içindeki komut motoruyla eşleştiremedim. Ücret çıkmaması için çevrim içi API'ye bağlanmadım. Telefon işlemleri için kısa ve net komut ver; internetli yapay zekâ şu anda kapalı.")
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
@@ -1314,6 +1329,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         if (tryHandleInstagramNavigation(raw)) return
         if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
+        if (runOfflineAssistant(raw)) return
         if (prefs.getBoolean("shadow_mode", false)) {
             askAi(raw)
             return
