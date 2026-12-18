@@ -103,7 +103,10 @@ class VexoraWakeService : Service() {
         var recognizer: OnlineRecognizer? = null
         var stream: OnlineStream? = null
         var recorder: AudioRecord? = null
+        var speakerExtractor: com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor? = null
+        val utteranceAudio = mutableListOf<FloatArray>()
         try {
+            speakerExtractor = VoiceIdentityStore.createExtractor(assets)
             val modelDir = "turkish-asr"
             val config = OnlineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
@@ -171,6 +174,7 @@ class VexoraWakeService : Service() {
                 val count = recorder.read(pcm, 0, pcm.size)
                 if (count <= 0 || waitingForResponse || !running) continue
                 val samples = FloatArray(count) { pcm[it] / 32768.0f }
+                utteranceAudio.add(samples)
                 val currentStream = stream ?: continue
                 val currentRecognizer = recognizer ?: continue
                 currentStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
@@ -181,7 +185,15 @@ class VexoraWakeService : Service() {
                 if (currentRecognizer.isEndpoint(currentStream)) {
                     val recognized = currentRecognizer.getResult(currentStream).text.trim()
                     currentRecognizer.reset(currentStream)
-                    if (recognized.isNotBlank()) handleRecognizedSpeech(recognized)
+                    val audioForUtterance = utteranceAudio.toList()
+                    utteranceAudio.clear()
+                    if (recognized.isNotBlank()) {
+                        val embedding = speakerExtractor?.let {
+                            VoiceIdentityStore.computeEmbedding(it, audioForUtterance)
+                        }
+                        val ownerVerified = embedding != null && VoiceIdentityStore.matches(this, embedding)
+                        handleRecognizedSpeech(recognized, ownerVerified)
+                    }
                 }
             }
         } catch (_: SecurityException) {
@@ -200,10 +212,11 @@ class VexoraWakeService : Service() {
             activeRecorder = null
             runCatching { stream?.release() }
             runCatching { recognizer?.release() }
+            runCatching { speakerExtractor?.release() }
         }
     }
 
-    private fun handleRecognizedSpeech(words: String) {
+    private fun handleRecognizedSpeech(words: String, ownerVerified: Boolean) {
         if (!running || waitingForResponse) return
         if (isStopPhrase(words)) {
             sendCommand("VEXORA dur")
@@ -218,23 +231,24 @@ class VexoraWakeService : Service() {
             if (command.isBlank()) {
                 sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
             } else {
-                sendCommand(command)
+                sendCommand(command, ownerVerified)
             }
             handler.removeCallbacks(resumeTimeout)
             handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
             return
         }
         waitingForResponse = true
-        sendCommand(words)
+        sendCommand(words, ownerVerified)
         handler.removeCallbacks(resumeTimeout)
         handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
     }
 
-    private fun sendCommand(words: String) {
+    private fun sendCommand(words: String, ownerVerified: Boolean) {
         sendBroadcast(
             Intent(ACTION_COMMAND)
                 .setPackage(packageName)
                 .putExtra(EXTRA_TEXT, words)
+                .putExtra(EXTRA_OWNER_VERIFIED, ownerVerified)
         )
     }
 
@@ -320,6 +334,7 @@ class VexoraWakeService : Service() {
         const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
         const val ACTION_ERROR = "ai.vexora.assistant.VOICE_ERROR"
         const val EXTRA_TEXT = "recognized_text"
+        const val EXTRA_OWNER_VERIFIED = "owner_voice_verified"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
         const val ACTION_PAUSE = "ai.vexora.assistant.PAUSE_VOICE"
         const val ACTION_RESUME = "ai.vexora.assistant.RESUME_VOICE"
