@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
 import android.app.Activity
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import android.media.AudioManager
 import android.view.KeyEvent
 import android.content.Intent
@@ -58,7 +60,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
             if (spoken.isNotBlank()) {
                 heard.text = spoken
-                execute(spoken)
+                if (intent.getBooleanExtra(VexoraWakeService.EXTRA_OWNER_VERIFIED, false)) {
+                    execute(spoken)
+                } else {
+                    authenticateOwnerForCommand(spoken)
+                }
             }
         }
     }
@@ -108,6 +114,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         root.addView(mic, LinearLayout.LayoutParams(-1, 58))
+        root.addView(Button(this).apply {
+            text = if (VoiceIdentityStore.isEnrolled(this@MainActivity)) "Ses profilimi yenile" else "Sesimi kaydet ve güvenliği kur"
+            setOnClickListener { enrollOwnerVoice() }
+        }, LinearLayout.LayoutParams(-1, 54))
         root.addView(Button(this).apply {
             text = "VEXORA ayarları"
             setOnClickListener { showVexoraSettings() }
@@ -215,6 +225,110 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
+
+    private var pendingOwnerCommand: String? = null
+
+    private fun authenticateOwnerForCommand(command: String) {
+        pendingOwnerCommand = command
+        status.text = "Sesini doğrulayamadım. Telefon sahibi olduğunu doğrula."
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                val queued = pendingOwnerCommand
+                pendingOwnerCommand = null
+                if (!queued.isNullOrBlank()) {
+                    status.text = "Telefon sahibi doğrulandı."
+                    execute(queued)
+                }
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                pendingOwnerCommand = null
+                status.text = "Kimlik doğrulanamadı. Komut uygulanmadı."
+                sendBroadcast(Intent(VexoraWakeService.ACTION_RESUME).setPackage(packageName))
+            }
+            override fun onAuthenticationFailed() {
+                status.text = "Doğrulama başarısız. Tekrar dene."
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("VEXORA telefon sahibi doğrulaması")
+            .setSubtitle("Sesin eşleşmedi. Parmak izi, yüz veya telefon kilidiyle doğrula.")
+            .setDeviceCredentialAllowed(true)
+            .build()
+        try {
+            prompt.authenticate(info)
+        } catch (_: Exception) {
+            pendingOwnerCommand = null
+            status.text = "Bu telefonda biyometrik veya ekran kilidi doğrulaması kullanılamıyor. Komut uygulanmadı."
+            sendBroadcast(Intent(VexoraWakeService.ACTION_RESUME).setPackage(packageName))
+        }
+    }
+
+    private fun enrollOwnerVoice() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
+            respond("Önce mikrofon iznini vermelisin.")
+            return
+        }
+        stopService(Intent(this, VexoraWakeService::class.java))
+        status.text = "Ses profilin hazırlanıyor. Sessiz bir ortamda üç kısa kayıt yapacağız."
+        thread(start = true, name = "VEXORA-Voice-Enrollment") {
+            try {
+                val extractor = VoiceIdentityStore.createExtractor(assets)
+                val embeddings = mutableListOf<FloatArray>()
+                repeat(3) { index ->
+                    runOnUiThread { status.text = "Ses kaydı ${index + 1}/3. Normal sesinle konuş." }
+                    val samples = recordVoiceSample(4)
+                    val embedding = VoiceIdentityStore.computeEmbedding(extractor, listOf(samples))
+                        ?: throw IllegalStateException("Ses kaydı yeterince net değildi. Tekrar dene.")
+                    embeddings.add(embedding)
+                }
+                extractor.release()
+                val averaged = FloatArray(embeddings.first().size) { i ->
+                    embeddings.map { it[i] }.average().toFloat()
+                }
+                if (!VoiceIdentityStore.save(this, averaged)) {
+                    throw IllegalStateException("Ses profili güvenli şekilde kaydedilemedi.")
+                }
+                runOnUiThread {
+                    respond("Ses profilini bu telefona şifreli olarak kaydettim. Sesin değişirse biyometrik doğrulama isteyeceğim.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { respond("Ses kaydı tamamlanamadı: ${e.message ?: "tekrar dene"}") }
+            }
+        }
+    }
+
+    private fun recordVoiceSample(seconds: Int): FloatArray {
+        val sampleRate = 16000
+        val minBytes = android.media.AudioRecord.getMinBufferSize(
+            sampleRate, android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBytes <= 0) throw IllegalStateException("Mikrofon biçimi desteklenmiyor.")
+        val recorder = android.media.AudioRecord(
+            android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            sampleRate, android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(minBytes * 2, sampleRate * 2)
+        )
+        if (recorder.state != android.media.AudioRecord.STATE_INITIALIZED)
+            throw IllegalStateException("Mikrofon başlatılamadı.")
+        val all = ArrayList<Float>(sampleRate * seconds)
+        val buffer = ShortArray(sampleRate / 10)
+        try {
+            recorder.startRecording()
+            val until = android.os.SystemClock.elapsedRealtime() + seconds * 1000L
+            while (android.os.SystemClock.elapsedRealtime() < until) {
+                val count = recorder.read(buffer, 0, buffer.size)
+                if (count > 0) for (i in 0 until count) all.add(buffer[i] / 32768.0f)
+            }
+        } finally {
+            runCatching { recorder.stop() }
+            recorder.release()
+        }
+        if (all.size < sampleRate * 2) throw IllegalStateException("Kayıt çok kısa veya sessiz.")
+        return all.toFloatArray()
+    }
 
     private fun requestVexoraPermissions() {
         val missing = mutableListOf<String>()
