@@ -650,7 +650,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun respond(message: String) {
         status.text = message
         if (::tts.isInitialized) {
-            tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
+            sendBroadcast(Intent(VexoraWakeService.ACTION_PAUSE).setPackage(packageName))
+            val result = tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
+            if (result == TextToSpeech.ERROR) resumeVoiceRecognition()
         } else {
             resumeVoiceRecognition()
         }
