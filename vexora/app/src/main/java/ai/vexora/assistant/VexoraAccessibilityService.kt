@@ -162,10 +162,13 @@ class VexoraAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var active: VexoraAccessibilityService? = null
 
-        fun perform(action: String, value: String = ""): String =
-            active?.runCatching { execute(action, value) }?.getOrElse {
+        fun perform(action: String, value: String = ""): String {
+            val service = active
+                ?: return "Telefon kontrolü kapalı. Android Ayarlar > Erişilebilirlik bölümünden VEXORA hizmetini etkinleştir."
+            return runCatching { service.execute(action, value) }.getOrElse {
                 "Erişilebilirlik işlemi başarısız oldu: ${it.message ?: "bilinmeyen hata"}"
-            } ?: "Telefon kontrolü kapalı. Android Ayarlar > Erişilebilirlik bölümünden VEXORA hizmetini etkinleştir."
+            }
+        }
 
         private fun VexoraAccessibilityService.execute(action: String, value: String): String =
             when (action) {
