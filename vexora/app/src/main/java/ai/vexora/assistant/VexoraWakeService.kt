@@ -248,6 +248,6 @@ class VexoraWakeService : Service() {
         const val ACTION_RESUME = "ai.vexora.assistant.RESUME_VOICE"
         private const val CHANNEL_ID = "vexora_voice"
         private const val NOTIFICATION_ID = 4102
-        private const val RESPONSE_TIMEOUT_MS = 12000L
+        private const val RESPONSE_TIMEOUT_MS = 45000L
     }
 }
