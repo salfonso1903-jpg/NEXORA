@@ -74,18 +74,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 // Voice similarity is only a convenience signal, not secure authentication.
                 // While a recognized banking/payment app is foreground, always require
                 // Android device-owner verification regardless of the voice-match result.
-                val foregroundPackage = VexoraAccessibilityService.instance
-                    ?.activePackageName().orEmpty()
-                val financialAppForeground = foregroundPackage.isNotBlank() &&
-                    isRecognizedFinancialApp(foregroundPackage)
-                // Voice similarity is not reliable enough to gate everyday commands.
-                // Keep device-owner verification for financial apps, but let ordinary
-                // app/navigation/message commands run even when the speaker model misses.
-                if (financialAppForeground) {
-                    authenticateOwnerForCommand(spoken)
-                } else {
-                    execute(spoken)
-                }
+                // No foreground-app inspection is available without Accessibility.
+                // Sensitive financial operations are therefore never automated.
+                execute(spoken)
             }
         }
     }
@@ -144,7 +135,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setOnClickListener { enrollOwnerVoice() }
         }, LinearLayout.LayoutParams(-1, 54))
         root.addView(Button(this).apply {
-            text = "Banka hesabı analizi • nasıl kullanılır?"
+            text = "Banka hesabı analizi • güvenli manuel yöntem"
             setOnClickListener {
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Banka hesaplarını karşılaştır")
@@ -207,8 +198,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setOnClickListener { requestVexoraPermissions() }
         }, LinearLayout.LayoutParams(-1, 56))
         root.addView(Button(this).apply {
-            text = "Telefon kontrol iznini aç"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            text = "Android entegrasyonları"
+            setOnClickListener { showNativeIntegrations() }
         }, LinearLayout.LayoutParams(-1, 52))
         root.addView(TextView(this).apply {
             text = "Başlamak için VEXORA de; sonra komutlarını söyle. Durdurmak için VEXORA dur de."
@@ -262,35 +253,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun tryHandleBankAccountRequest(raw: String): Boolean {
         val command = norm(raw)
-        val intentPhrases = listOf(
-            "banka hesaplarini karsilastir", "banka hesabi bul",
-            "uygun hesabi bul", "hangi hesabimdan gondereyim",
-            "en uygun banka hesabini bul"
-        )
-        if (intentPhrases.none { command.contains(it) }) return false
-        val service = VexoraAccessibilityService.instance
-        val activePackage = service?.activePackageName().orEmpty()
-        if (service == null || activePackage.isBlank() || !isRecognizedFinancialApp(activePackage)) {
-            respond("Önce banka uygulamasını açıp hesap bakiyesi ekranına gel. Sonra aynı komutu söyle.")
-            return true
-        }
-        val amountMatch = Regex("""([0-9][0-9. ]*(?:,[0-9]{1,2})?)\s*(?:tl|lira)?""")
-            .findAll(command).lastOrNull()
-        val requested = amountMatch?.groupValues?.getOrNull(1)?.let { BankAccountReader.parseAmount(it) }
-        if (requested == null || requested <= 0.0) {
-            respond("Karşılaştıracağım tutarı da söyle. Örnek: VEXORA, 1.250 TL için uygun hesabı bul.")
-            return true
-        }
-        val accounts = BankAccountReader.readCandidates(service.readVisibleLines())
-            .filter { it.currency == "TRY" && it.availableBalance >= requested }
-            .sortedBy { it.availableBalance }
-        if (accounts.isEmpty()) {
-            respond("Bu ekranda gönderilecek tutarı karşılayan, açıkça etiketlenmiş kullanılabilir TL bakiyesi bulamadım. Yanlış hesap önermemek için durdum.")
-            return true
-        }
-        val best = accounts.first()
-        val message = "En uygun görünen hesap: ${best.accountName}. Kullanılabilir bakiye ${BankAccountReader.formatTry(best.availableBalance)} TL. İstenen tutar ${BankAccountReader.formatTry(requested)} TL. Banka uygulamasında hesabı kendin seç ve transfer ayrıntılarını kontrol et."
-        respond(message)
+        val phrases = listOf("banka hesaplarini karsilastir", "banka hesabi bul",
+            "uygun hesabi bul", "hangi hesabimdan gondereyim", "en uygun banka hesabini bul")
+        if (phrases.none { command.contains(it) }) return false
+        respond("Erişilebilirlik olmadan banka uygulamasının iç ekranını okuyamam. Banka uygulamasından hesap/bakiye bilgisini kendin kopyalayıp VEXORA sohbetine paylaşabilirsin. PIN, parola, tek kullanımlık kod veya kart güvenlik kodu paylaşma. Para transferini bankanın içinde kendin kontrol edip onayla.")
         return true
     }
 
@@ -431,18 +397,21 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             requestPermissions(missing.toTypedArray(), 21)
             return
         }
-        openAccessibilitySetup()
+        respond("Temel izinler hazır. VEXORA erişilebilirlik izni istemez; desteklenen işlemleri Android'in resmî ekranları ve paylaşım menüleri üzerinden yapar.")
     }
 
-    private fun openAccessibilitySetup() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Telefon kontrol izni")
-            .setMessage("VEXORA'nın ekrandaki öğeleri okuyup dokunabilmesi ve kaydırabilmesi için Android Erişilebilirlik ayarından VEXORA hizmetini sen etkinleştirmelisin. Android güvenlik nedeniyle bu izni uygulama kendi kendine veremez.")
-            .setPositiveButton("Ayarlara git") { _, _ ->
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            .setNegativeButton("Daha sonra", null)
-            .show()
+    private fun showNativeIntegrations() {
+        val options = arrayOf("Uygulama izinleri", "Bildirim erişimi ayarları", "Varsayılan asistan ayarları")
+        android.app.AlertDialog.Builder(this).setTitle("Android entegrasyonları")
+            .setItems(options) { _, which ->
+                val action = when (which) {
+                    0 -> Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                    1 -> Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                    else -> if (Build.VERSION.SDK_INT >= 29) Settings.ACTION_VOICE_INPUT_SETTINGS else Settings.ACTION_SETTINGS
+                }
+                val intent = if (which == 0) Intent(action, Uri.parse("package:$packageName")) else Intent(action)
+                runCatching { startActivity(intent) }.onFailure { respond("Bu ayar sayfası cihazında açılamadı.") }
+            }.setNegativeButton("Kapat", null).show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -459,7 +428,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == 21) {
             val audioGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (audioGranted) openAccessibilitySetup()
+            if (audioGranted) respond("Mikrofon izni hazır. Erişilebilirlik izni gerekmiyor.")
             else respond("Sesli komutlar için mikrofon izni gerekli.")
         }
     }
@@ -528,12 +497,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             respond("Gerçek Önsezi için önce yapay zekâ bağlantısını kurmalısın.")
             return
         }
-        val accessibility = VexoraAccessibilityService.instance
-        val activePackage = accessibility?.activePackageName().orEmpty()
-        val visible = if (prefs.getBoolean("share_screen_context", false) &&
-            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
-            accessibility?.readVisibleText().orEmpty().take(1800)
-        } else "Ekran metni paylaşımı kapalı veya finans uygulamasında; yalnızca sohbet geçmişini kullan."
+        val visible = "Ekran içeriği erişilebilirlik olmadan otomatik okunmaz. Yalnızca kullanıcının VEXORA'ya açıkça yazdığı veya paylaştığı bilgiler kullanılabilir."
         val recent = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
         val prompt = "GERÇEK ÖNSEZİ ANALİZİ: Yalnızca aşağıdaki açıkça sağlanan bağlamı değerlendir. " +
             "Kullanıcıya şu anda yararlı olabilecek tek bir sonraki adımı öner; eylemi kendiliğinden gerçekleştirme. " +
@@ -587,28 +551,25 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             .removePrefix("hey vexora ")
             .removePrefix("vexora ")
             .trim()
-        val accessibility = VexoraAccessibilityService.instance
-
         when {
             command in setOf("geri", "geri git", "geri don", "onceki sayfa") -> {
-                respond(if (accessibility?.back() == true) "Geri gittim." else "Geri komutunu uygulayamadım.")
+                respond("Başka uygulamada geri tuşuna basmak Android tarafından normal uygulamalara açılan bir yetki değildir. Uygulamanın kendi geri düğmesini kullan.")
                 return true
             }
             command in setOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") -> {
-                respond(if (accessibility?.home() == true) "Ana ekrana döndüm." else "Ana ekran komutunu uygulayamadım.")
+                respond(openHomeScreen())
                 return true
             }
             command.contains("asagi kaydir") || command == "kaydir asagi" -> {
-                respond(if (accessibility?.scrollDown() == true) "Aşağı kaydırdım." else "Aşağı kaydıramadım.")
+                respond("Başka uygulamada genel kaydırma Android tarafından izin verilen bir işlem değil. Uygulamanın kendi kaydırma alanını kullan.")
                 return true
             }
             command.contains("yukari kaydir") || command == "kaydir yukari" -> {
-                respond(if (accessibility?.scrollUp() == true) "Yukarı kaydırdım." else "Yukarı kaydıramadım.")
+                respond("Başka uygulamada genel kaydırma Android tarafından izin verilen bir işlem değil. Uygulamanın kendi kaydırma alanını kullan.")
                 return true
             }
             command in setOf("ekrani oku", "ekranda ne yaziyor", "sayfayi oku") -> {
-                val visible = accessibility?.readVisibleText().orEmpty()
-                respond(visible.ifBlank { "Bu ekranda okunabilir metin bulamadım." })
+                respond("Ekran metni otomatik okunamaz. Metni kopyalayıp VEXORA sohbetine yapıştırabilir veya Android paylaş menüsünden paylaşabilirsin.")
                 return true
             }
             command.endsWith(" ac") -> {
@@ -662,13 +623,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        val accessibility = VexoraAccessibilityService.instance
-        val activePackage = accessibility?.activePackageName().orEmpty()
-        val financialApp = activePackage.isNotBlank() && isRecognizedFinancialApp(activePackage)
-        val screenContext = if (prefs.getBoolean("share_screen_context", false) &&
-            activePackage.isNotBlank() && !financialApp) {
-            accessibility?.readVisibleText()?.take(1800).orEmpty()
-        } else ""
+        val financialApp = false
+        val screenContext = ""
 
         val prompt = buildString {
             append("KULLANICININ ASIL GÖREVİ: ")
@@ -704,10 +660,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
 
             val allowedActions = setOf(
-                "open_app", "back", "home", "scroll_up", "scroll_down",
-                "volume_up", "volume_down", "media_play", "media_pause",
-                "media_next", "media_previous", "read_screen", "tap_text",
-                "type_text", "dial", "set_alarm", "whatsapp_draft"
+                "open_app", "home", "volume_up", "volume_down", "media_play", "media_pause",
+                "media_next", "media_previous", "dial", "set_alarm", "whatsapp_draft"
             )
             if (action !in allowedActions) {
                 finishAppAgentTask(originalTask, history, combineAgentFeedback(
@@ -949,122 +903,54 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val contact = request?.optString("contact")?.trim().orEmpty()
         val message = request?.optString("message")?.trim().orEmpty()
         if (contact.isBlank() || message.isBlank()) {
-            onComplete("WhatsApp mesajı için kişi adı ve mesaj metni net değil. İkisini de söyleyebilir misin?")
+            onComplete("WhatsApp taslağı için kişi ve mesaj bilgisi eksik.")
             return
         }
-        val accessibility = VexoraAccessibilityService.instance
-        if (accessibility == null) {
-            onComplete("Telefon kontrol izni etkin değil. VEXORA için Android Erişilebilirlik iznini açmalısın.")
-            return
-        }
-        val whatsappPackage = listOf("com.whatsapp", "com.whatsapp.w4b")
-            .firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
-        if (whatsappPackage == null) {
-            onComplete("Bu telefonda WhatsApp veya WhatsApp Business bulunamadı.")
-            return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            setPackage("com.whatsapp")
         }
         try {
-            val launch = packageManager.getLaunchIntentForPackage(whatsappPackage)
-                ?: throw IllegalStateException("WhatsApp başlatılamadı.")
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(launch)
-        } catch (error: Exception) {
-            onComplete("WhatsApp açılamadı: ${error.message ?: "bilinmeyen hata"}")
-            return
+            if (intent.resolveActivity(packageManager) == null) {
+                onComplete("WhatsApp bulunamadı. Mesaj metnini VEXORA'dan kopyalayabilirsin.")
+                return
+            }
+            startActivity(Intent.createChooser(intent, "$contact kişisine göndermek için WhatsApp sohbetini seç"))
+            onComplete("Mesaj metnini WhatsApp paylaşım ekranına aktardım. Doğru kişiyi sen seçip mesajı kendin gönder. VEXORA gönderimi otomatik yapmaz.")
+        } catch (_: Exception) {
+            onComplete("WhatsApp paylaşımı açılamadı. Mesaj taslağı: $message")
         }
-
-        listenHandler.postDelayed({
-            if (!accessibility.isWhatsAppForeground()) {
-                onComplete("WhatsApp ekranı doğrulanamadı. İşlemi güvenli şekilde durdurdum.")
-                return@postDelayed
-            }
-            val searchOpened = accessibility.clickAnyUniqueText(
-                listOf("Ara", "Search", "Sohbetlerde ara", "Search in WhatsApp")
-            )
-            if (!searchOpened) {
-                onComplete("WhatsApp arama düğmesini tek ve kesin olarak bulamadım. Yanlış kişiye gitmemek için durdurdum.")
-                return@postDelayed
-            }
-            listenHandler.postDelayed({
-                if (!accessibility.typeIntoUnambiguousField(contact)) {
-                    onComplete("WhatsApp kişi arama alanını güvenle seçemedim. İşlemi durdurdum.")
-                    return@postDelayed
-                }
-                listenHandler.postDelayed({
-                    val selectedContact = contact.takeIf { accessibility.clickUniqueText(it) }
-                    if (selectedContact == null) {
-                        onComplete("“$contact” kişisini tek ve kesin sonuç olarak bulamadım. Benzer isimli kişiye yanlışlıkla mesaj gitmesin diye durdurdum.")
-                        return@postDelayed
-                    }
-                    listenHandler.postDelayed({
-                        if (!accessibility.isWhatsAppForeground() || !accessibility.visibleTextContains(selectedContact)) {
-                            onComplete("Açılan sohbetin $selectedContact kişisine ait olduğunu doğrulayamadım. Mesaj yazmadım.")
-                            return@postDelayed
-                        }
-                        if (!accessibility.typeIntoUnambiguousField(message)) {
-                            onComplete("Mesaj alanını güvenle seçemedim. Mesaj taslağı yazılmadı.")
-                            return@postDelayed
-                        }
-                        listenHandler.postDelayed({
-                            if (!accessibility.isWhatsAppForeground() ||
-                                !accessibility.visibleTextContains(selectedContact) ||
-                                !accessibility.visibleTextContains(message)) {
-                                onComplete("Mesaj taslağını ve sohbeti doğrulayamadım. Gönderim yapılmadı.")
-                                return@postDelayed
-                            }
-                            android.app.AlertDialog.Builder(this)
-                                .setTitle("WhatsApp mesajını gönder?")
-                                .setMessage("Alıcı: $selectedContact\n\nMesaj:\n$message\n\nVEXORA mesajı hazırladı. Gönderme işlemi yalnızca bu onaydan sonra yapılır.")
-                                .setPositiveButton("Mesajı gönder") { _, _ ->
-                                    val current = VexoraAccessibilityService.instance
-                                    if (current == null || !current.isWhatsAppForeground() ||
-                                        !current.visibleTextContains(selectedContact) || !current.visibleTextContains(message)) {
-                                        onComplete("WhatsApp ekranı değiştiği için mesajı göndermedim.")
-                                    } else if (current.clickExactText("Gönder") || current.clickExactText("Send")) {
-                                        onComplete("WhatsApp'taki Gönder düğmesine bastım. Teslim durumunu WhatsApp konuşmasından kontrol et.")
-                                    } else {
-                                        onComplete("Mesaj taslağı hazır. Gönder düğmesini güvenle ayırt edemediğim için göndermedim; WhatsApp'ta kendin gönderebilirsin.")
-                                    }
-                                }
-                                .setNegativeButton("İptal") { _, _ ->
-                                    onComplete("Mesaj iptal edildi; WhatsApp'ta gönderilmedi.")
-                                }
-                                .setOnCancelListener { onComplete("Mesaj iptal edildi; WhatsApp'ta gönderilmedi.") }
-                                .show()
-                        }, 500L)
-                    }, 900L)
-                }, 1200L)
-            }, 600L)
-        }, 1700L)
     }
 
     private fun executeAiAction(action: String, value: String): String? {
-        val accessibility = VexoraAccessibilityService.instance
         return when (action) {
             "none", "" -> null
             "open_app" -> if (launchApp(value, announce = false)) "$value uygulamasını açtım." else "Uygulamayı bulamadım."
-            "back" -> if (accessibility?.back() == true) "Geri gittim." else "Geri komutunu uygulayamadım."
-            "home" -> if (accessibility?.home() == true) "Ana ekrana döndüm." else "Ana ekrana dönemedim."
-            "scroll_up" -> if (accessibility?.scrollUp() == true) "Yukarı kaydırdım." else "Yukarı kaydıramadım."
-            "scroll_down" -> if (accessibility?.scrollDown() == true) "Aşağı kaydırdım." else "Aşağı kaydıramadım."
+            "home" -> openHomeScreen()
             "volume_up" -> adjustMediaVolume(1, announce = false)
             "volume_down" -> adjustMediaVolume(-1, announce = false)
             "media_play" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); "Oynatma komutunu gönderdim." }
             "media_pause" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); "Duraklatma komutunu gönderdim." }
-            "media_next" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); "Sonraki parçaya geçtim." }
-            "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçtim." }
-            "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
-                ?: "Ekrandaki metni okuyamadım."
-            "tap_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty()) &&
-                isBankFinalActionLabel(value)) {
-                "Mobil bankacılıkta para gönderme veya ödeme son onayını VEXORA yapmaz. Son adımı bankanın ekranında sen tamamlamalısın."
-            } else if (accessibility?.clickUniqueText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda tek ve güvenli olarak bulamadım."
-            "type_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty())) {
-                "Güvenlik için VEXORA mobil bankacılık ekranlarına metin yazmıyor. Tutar ve alıcı bilgilerini bankanın uygulamasına kendin gir."
-            } else if (accessibility?.typeIntoUnambiguousField(value) == true) "Metni yazdım." else "Metni yazmak için tek ve açık bir alan bulunamadı."
+            "media_next" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); "Sonraki parçaya geçme komutunu gönderdim." }
+            "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçme komutunu gönderdim." }
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
+            "whatsapp_draft" -> "WhatsApp paylaşımı kullanıcı tarafından seçilmelidir."
+            "back", "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text" ->
+                "Bu işlem başka uygulamada erişilebilirlik veya sistem yetkisi gerektirir. VEXORA bu yetkiyi istemez; işlemi uygulamanın içinde sen tamamlayabilirsin."
             else -> null
+        }
+    }
+
+    private fun openHomeScreen(): String {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            startActivity(intent)
+            "Ana ekranı açtım."
+        } catch (_: Exception) {
+            "Ana ekran açılamadı."
         }
     }
 
@@ -1286,7 +1172,6 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); respond("Önceki parçaya geçme komutunu gönderdim."); return
             }
         }
-        val service = VexoraAccessibilityService.instance
         when {
             cmd in listOf("dur", "vexora dur", "islemi durdur", "iptal", "vazgec", "vaz gec", "sus", "konusmayi kes") -> {
                 recognizer?.cancel()
@@ -1298,31 +1183,24 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 status.text = "Hazırım. Komut vermek için mikrofona dokun."
             }
             cmd in listOf("geri", "geri git", "geri don", "onceki sayfa") ->
-                respond(if (service?.back() == true) "Geri gidiyorum." else "Geri komutunu uygulayamadım.")
+                respond("Başka uygulamada geri tuşunu uzaktan tetiklemek Android tarafından normal uygulamalara açılan bir yetki değildir.")
             cmd in listOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") ->
-                respond(if (service?.home() == true) "Ana ekrana dönüyorum." else "Ana ekran komutu uygulanamadı.")
+                respond(openHomeScreen())
             cmd.contains("son uygulamalar") || cmd == "uygulama degistir" ->
-                respond(if (service?.recents() == true) "Son uygulamaları açıyorum." else "Bu işlem yapılamadı.")
+                respond("Son uygulamalar ekranı Android tarafından normal uygulamalara uzaktan açtırılmaz. Sistem gezinme hareketini kullan.")
             cmd.contains("bildirimleri ac") || cmd.contains("bildirim paneli") ->
-                respond(if (service?.notifications() == true) "Bildirim panelini açıyorum." else "Bildirim paneli açılamadı.")
+                respond("Bildirim panelini uzaktan açamıyorum. Ekranın üstünden aşağı kaydırabilirsin.")
             cmd.contains("hizli ayarlari ac") || cmd.contains("hizli ayarlar") ->
-                respond(if (service?.quickSettings() == true) "Hızlı ayarları açıyorum." else "Hızlı ayarlar açılamadı.")
+                respond("Hızlı ayarlar panelini uzaktan açamıyorum. Ekranın üstünden iki kez aşağı kaydırabilirsin.")
             cmd.contains("asagi kaydir") || cmd == "kaydir asagi" ->
-                respond(if (service?.scrollDown() == true) "Aşağı kaydırıyorum." else "Kaydırma yapılamadı. Erişilebilirlik iznini kontrol et.")
+                respond("Başka uygulamada genel kaydırma Android tarafından normal uygulamalara açılmaz.")
             cmd.contains("yukari kaydir") || cmd == "kaydir yukari" || cmd == "kaydir" ->
-                respond(if (service?.scrollUp() == true) "Yukarı kaydırıyorum." else "Kaydırma yapılamadı. Erişilebilirlik iznini kontrol et.")
-            cmd.startsWith("ekrani oku") || cmd == "ne yaziyor" || cmd == "sayfayi oku" -> {
-                val visible = service?.readVisibleText().orEmpty()
-                respond(if (visible.isBlank()) "Ekrandaki yazıları okuyamadım. Erişilebilirlik iznini kontrol et." else visible.take(1200))
-            }
-            cmd.startsWith("tikla ") || cmd.startsWith("bas ") || cmd.startsWith("sec ") || cmd.startsWith("ekrandaki ") -> {
-                val target = cmd.substringAfter(' ').removePrefix("yazisina ").removeSuffix(" yazisina tikla").trim()
-                respond(if (service?.clickText(target) == true) "$target öğesine dokunuyorum." else "$target yazısını ekranda bulamadım.")
-            }
-            cmd.startsWith("yaz ") || cmd.startsWith("metin yaz ") -> {
-                val value = if (cmd.startsWith("metin yaz ")) raw.substringAfter("metin yaz ", "") else raw.substringAfter("yaz ", "")
-                respond(if (service?.typeText(value.trim()) == true) "Metni yazdım." else "Metin yazılamadı. Önce yazı alanını seç.")
-            }
+                respond("Başka uygulamada genel kaydırma Android tarafından normal uygulamalara açılmaz.")
+            cmd.startsWith("ekrani oku") || cmd == "ne yaziyor" || cmd == "sayfayi oku" ->
+                respond("Ekranı otomatik okuyamam. Metni kopyalayıp VEXORA'ya yapıştır veya Android paylaş menüsünden paylaş.")
+            cmd.startsWith("tikla ") || cmd.startsWith("bas ") || cmd.startsWith("sec ") ||
+                cmd.startsWith("ekrandaki ") || cmd.startsWith("yaz ") || cmd.startsWith("metin yaz ") ->
+                respond("Başka uygulamaya dokunma veya yazı yazma Android'in erişilebilirlik ya da sistem yetkisini gerektirir. VEXORA bu izni kullanmaz.")
             cmd.startsWith("youtube'dan muzik ac") || cmd.startsWith("youtube dan muzik ac") ||
                 cmd.startsWith("youtube muzik ac") || cmd.startsWith("youtube'da muzik ac") -> {
                 val query = raw.substringAfter("aç", "").trim().ifBlank { "müzik" }
