@@ -24,6 +24,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var heard: TextView
     private lateinit var mic: Button
     private val tr = Locale("tr", "TR")
+    private var paused = false
+    private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
