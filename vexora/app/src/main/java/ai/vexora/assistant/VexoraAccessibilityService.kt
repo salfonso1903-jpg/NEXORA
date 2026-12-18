@@ -57,42 +57,9 @@ class VexoraAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    fun clickText(target: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val needle = target.lowercase(Locale("tr", "TR"))
-        fun visit(node: AccessibilityNodeInfo?): Boolean {
-            if (node == null) return false
-            val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
-                .joinToString(" ").lowercase(Locale("tr", "TR"))
-            if (label.contains(needle)) {
-                var candidate: AccessibilityNodeInfo? = node
-                while (candidate != null) {
-                    if (candidate.isClickable && candidate.isEnabled)
-                        return candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    candidate = candidate.parent
-                }
-            }
-            for (i in 0 until node.childCount) if (visit(node.getChild(i))) return true
-            return false
-        }
-        return visit(root)
-    }
+    fun clickText(target: String): Boolean = clickUniqueText(target)
 
-    fun typeText(value: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        fun findFocused(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
-            if (node.isFocused && node.isEditable) return node
-            for (i in 0 until node.childCount) {
-                val found = findFocused(node.getChild(i))
-                if (found != null) return found
-            }
-            return null
-        }
-        val field = findFocused(root) ?: return false
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
-        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
+    fun typeText(value: String): Boolean = typeIntoUnambiguousField(value)
 
     private fun normalizeLabel(value: String): String =
         java.text.Normalizer.normalize(value.lowercase(Locale("tr", "TR")), java.text.Normalizer.Form.NFD)
