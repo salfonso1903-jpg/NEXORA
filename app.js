@@ -14,12 +14,22 @@ function showWorkspace(m=''){ $('#authGate').hidden=true;$('#workspaceGate').hid
 function showApp(){ $('#authGate').hidden=true;$('#workspaceGate').hidden=true;$('#appShell').hidden=false}
 async function loadWorkspace(){
  if(!user)return showAuth();
- const {data:members,error}=await supabase.from('organization_members').select('organization_id,role').eq('user_id',user.id);
- if(error)return showAuth('Çalışma alanı okunamadı: '+error.message);
- if(!members?.length)return showWorkspace('Başlamak için şirketinin çalışma alanını oluştur.');
- const {data:orgs,error:e}=await supabase.from('organizations').select('id,name').in('id',members.map(x=>x.organization_id));
- if(e||!orgs?.length)return showWorkspace('Şirket bilgisi alınamadı: '+(e?.message||''));
- org=orgs[0];showApp();await refreshAll();
+ try{
+  // Prefer the owner relationship so a freshly provisioned workspace is found immediately.
+  const {data:owned,error:ownerError}=await supabase.from('organizations').select('id,name').eq('owner_user_id',user.id).order('created_at',{ascending:true}).limit(1);
+  if(ownerError)throw ownerError;
+  if(owned?.length){org=owned[0];showApp();await refreshAll();return}
+  const {data:members,error}=await supabase.from('organization_members').select('organization_id,role').eq('user_id',user.id);
+  if(error)throw error;
+  if(!members?.length)return showWorkspace('Başlamak için şirketinin çalışma alanını oluştur.');
+  const {data:orgs,error:e}=await supabase.from('organizations').select('id,name').in('id',members.map(x=>x.organization_id));
+  if(e)throw e;
+  if(!orgs?.length)return showWorkspace('Şirket bilgisi alınamadı.');
+  org=orgs[0];showApp();await refreshAll();
+ }catch(error){
+  console.error('NEXORA workspace load failed',error);
+  if(org)showApp();else showAuth('Çalışma alanı yüklenemedi: '+(error?.message||'Bağlantıyı yenileyip tekrar dene.'));
+ }
 }
 async function refreshAll(){await Promise.all([loadTasks(),loadAgents(),loadWorkflows(),loadDecisions(),loadEvidence()]);renderAnalytics();renderPulse()}
 async function loadTasks(){const {data,error}=await supabase.from('tasks').select('id,title,status,priority,assigned_to,due_at,created_at,updated_at').eq('organization_id',org.id).order('created_at',{ascending:false}).limit(250);if(error)return toast('Görevler yüklenemedi: '+error.message);tasks=data||[];renderTasks()}
@@ -101,5 +111,5 @@ $('#decisionForm').addEventListener('submit',async e=>{e.preventDefault();const 
 $('#evidenceForm').addEventListener('submit',async e=>{e.preventDefault();const file=$('#evidenceFile').files[0];let path=null;if(file){if(file.size>6*1024*1024)return toast('Dosya 6 MB sınırını aşamaz');path=org.id+'/'+user.id+'/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');const {error}=await supabase.storage.from('nexora-evidence').upload(path,file);if(error)return toast(error.message)}const {error}=await supabase.from('evidence_records').insert({organization_id:org.id,submitted_by:user.id,evidence_type:file?'file':'note',title:$('#evidenceTitle').value.trim(),content:$('#evidenceContent').value.trim(),storage_path:path,metadata:{file_name:file?.name||null}});if(error)return toast(error.message);e.target.reset();await loadEvidence();toast('Kanıt kaydedildi')});
 $('#aiForm').addEventListener('submit',async e=>{e.preventDefault();const answer=$('#aiAnswer'),button=e.currentTarget.querySelector('button');button.disabled=true;answer.hidden=false;answer.textContent='Yanıt hazırlanıyor…';const {data,error}=await supabase.functions.invoke('nexora-assistant',{body:{organization_id:org.id,message:$('#aiPrompt').value.trim()}});button.disabled=false;answer.textContent=error?(data?.error||error.message):(data?.answer||'Yanıt alınamadı')});
 async function signOut(){await supabase.auth.signOut();user=null;org=null;showAuth('Oturum kapatıldı')}$('#signOutBtn').onclick=signOut;$('#signOutSettings').onclick=signOut;
-supabase.auth.onAuthStateChange((_event,session)=>{if(session?.user){user=session.user;if(!org)queueMicrotask(loadWorkspace)}else{user=null;org=null;showAuth()}});
+supabase.auth.onAuthStateChange((event,session)=>{if(session?.user){user=session.user}else if(event==='SIGNED_OUT'||!session){user=null;org=null;showAuth()}});
 const {data:{session}}=await supabase.auth.getSession();if(session?.user){user=session.user;await loadWorkspace()}else showAuth();
