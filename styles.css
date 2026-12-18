@@ -683,3 +683,67 @@ input::placeholder,textarea::placeholder{color:#6f83a5}
  #view-overview .integration-ribbon span{font-size:4px;padding:3px 1px;gap:2px}
  #view-overview .integration-ribbon span b{font-size:4px}
 }
+
+/* Phone: preserve the complete landscape cockpit composition and scale it as one canvas */
+@media(max-width:700px){
+ html,body{width:100%;max-width:100%;overflow-x:hidden}
+ .app-shell{
+   display:grid!important;
+   grid-template-columns:210px 890px!important;
+   width:1100px!important;
+   min-width:1100px!important;
+   zoom:.327!important;
+   min-height:100vh;
+ }
+ .sidebar{
+   position:relative!important;
+   inset:auto!important;
+   display:flex!important;
+   width:210px!important;
+   min-width:210px!important;
+   height:auto!important;
+   min-height:100vh;
+   padding:18px 12px!important;
+   overflow:visible!important;
+   transform:none!important;
+ }
+ .brand{justify-content:flex-start!important}
+ .brand>span:last-child,.workspace-label,.nav-item span,.nav-item b,.sidebar-bottom{display:initial!important}
+ .nav-list{margin-top:22px!important;gap:8px!important}
+ .nav-item{justify-content:flex-start!important;padding:11px 10px!important;font-size:13px!important}
+ .main-area{width:890px!important;min-width:890px!important}
+ .mobile-menu{display:none!important}
+ .topbar{height:52px!important;padding:0 18px!important}
+ .breadcrumbs{font-size:12px!important}
+ .secure-label{display:inline-flex!important}
+ .page-wrap{padding:16px 16px 24px!important}
+ #view-overview.active{
+   display:grid!important;
+   grid-template-columns:150px 1fr 190px!important;
+   grid-template-rows:auto auto auto auto!important;
+   gap:10px!important;
+ }
+ #view-overview>.page-heading{display:flex!important;align-items:center!important;justify-content:space-between!important}
+ #view-overview>.page-heading h1{font-size:22px!important}
+ #view-overview>.page-heading p{font-size:12px!important}
+ #view-overview>.page-heading .eyebrow{font-size:9px!important}
+ #view-overview>.page-heading .primary-btn{font-size:12px!important;padding:10px 12px!important;margin:0!important}
+ #view-overview .neon-panel{padding:10px!important;border-radius:9px!important}
+ #view-overview .panel-heading h2{font-size:13px!important}
+ #view-overview .panel-heading p{font-size:9px!important}
+ #view-overview .eyebrow{font-size:8px!important;letter-spacing:1.5px!important}
+ #view-overview .agent-tile strong{font-size:9px!important}
+ #view-overview .agent-tile small{font-size:8px!important}
+ #view-overview .automation-row b{font-size:8px!important}
+ #view-overview .automation-row small{font-size:7px!important}
+ #view-overview .automation-row em{font-size:7px!important}
+ #view-overview .crm-kpis small,#view-overview .crm-kpis em{font-size:7px!important}
+ #view-overview .crm-kpis b{font-size:14px!important}
+ #view-overview .source-node span{font-size:8px!important}
+ #view-overview .source-node small{font-size:7px!important}
+ #view-overview .brain-node b{font-size:10px!important}
+ #view-overview .brain-node small{font-size:8px!important}
+ #view-overview .action-node strong{font-size:8px!important}
+ #view-overview .action-node small{font-size:7px!important}
+ #view-overview .integration-ribbon span,#view-overview .integration-ribbon span b{font-size:7px!important}
+}
