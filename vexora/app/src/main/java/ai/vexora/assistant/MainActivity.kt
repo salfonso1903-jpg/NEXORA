@@ -364,9 +364,57 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    /**
+     * Free on-device command fallback. This is deliberately rule-based rather
+     * than pretending a cloud LLM is available without an API subscription.
+     */
+    private fun runOfflineAssistant(userText: String): Boolean {
+        val command = norm(userText)
+            .removePrefix("hey vexora ")
+            .removePrefix("vexora ")
+            .trim()
+        val accessibility = VexoraAccessibilityService.instance
+
+        when {
+            command in setOf("geri", "geri git", "geri don", "onceki sayfa") -> {
+                respond(if (accessibility?.back() == true) "Geri gittim." else "Geri komutunu uygulayamadım.")
+                return true
+            }
+            command in setOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") -> {
+                respond(if (accessibility?.home() == true) "Ana ekrana döndüm." else "Ana ekran komutunu uygulayamadım.")
+                return true
+            }
+            command.contains("asagi kaydir") || command == "kaydir asagi" -> {
+                respond(if (accessibility?.scrollDown() == true) "Aşağı kaydırdım." else "Aşağı kaydıramadım.")
+                return true
+            }
+            command.contains("yukari kaydir") || command == "kaydir yukari" -> {
+                respond(if (accessibility?.scrollUp() == true) "Yukarı kaydırdım." else "Yukarı kaydıramadım.")
+                return true
+            }
+            command in setOf("ekrani oku", "ekranda ne yaziyor", "sayfayi oku") -> {
+                val visible = accessibility?.readVisibleText().orEmpty()
+                respond(visible.ifBlank { "Bu ekranda okunabilir metin bulamadım." })
+                return true
+            }
+            command.endsWith(" ac") -> {
+                val appName = command.removeSuffix(" ac")
+                    .removeSuffix(" uygulamasini")
+                    .trim()
+                if (appName.isBlank()) return false
+                respond(if (launchApp(appName, announce = false)) "$appName uygulamasını açtım."
+                    else "$appName uygulamasını bulamadım.")
+                return true
+            }
+        }
+        return false
+    }
+
     private fun askAi(userText: String) {
         if (!aiClient.isConfigured()) {
-            respond("Yapay zekâ sohbeti için Yapay zekâ bağlantısı bölümüne servis anahtarı eklemelisin.")
+            if (!runOfflineAssistant(userText)) {
+                respond("Ücretsiz çevrimdışı moddayım. Uygulama açma, geri gitme, kaydırma ve ekranı okuma gibi temel komutları yapabilirim; serbest yapay zekâ sohbeti ve karmaşık uygulama görevleri için ücretli API kullanmıyorum.")
+            }
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
