@@ -47,14 +47,14 @@
   </a>
   <div class="workspace-label">ÇALIŞMA ALANI</div>
   <nav class="nav-list">
-    <button class="nav-item active" data-view="overview">◫ <span>Genel Bakış</span></button>
-    <button class="nav-item" data-view="tasks">▤ <span>Görev Merkezi</span><b id="navTaskCount">0</b></button>
-    <button class="nav-item" data-view="agents">✧ <span>Dijital Çalışanlar</span></button>
+    <button class="nav-item active" data-view="overview">◫ <span>Dashboard</span></button>
+    <button class="nav-item" data-view="tasks">▤ <span>Görevler</span><b id="navTaskCount">0</b></button>
+    <button class="nav-item" data-view="agents">✧ <span>AI Agents</span></button>
     <button class="nav-item" data-view="decisions">⌁ <span>Karar Simülatörü</span></button>
     <button class="nav-item" data-view="proof">◈ <span>Kanıt Defteri</span></button>
-    <button class="nav-item" data-view="flows">⇄ <span>İş Akışları</span></button>
-    <button class="nav-item" data-view="analytics">▥ <span>Analizler</span></button>
-    <button class="nav-item" data-view="integrations">⌘ <span>Entegrasyonlar</span></button>
+    <button class="nav-item" data-view="flows">⇄ <span>Workflows</span></button>
+    <button class="nav-item" data-view="analytics">▥ <span>Analytics</span></button>
+    <button class="nav-item" data-view="integrations">⌘ <span>Integrations</span></button>
     <button class="nav-item" data-view="settings">⚙ <span>Ayarlar</span></button>
   </nav>
   <div class="sidebar-bottom">
@@ -77,19 +77,31 @@
 </section>
 
 <section class="view active" id="view-overview">
-  <div class="stat-grid">
-    <article class="stat-card"><span>Aktif görev</span><strong id="statActive">0</strong><small>Devam eden işler</small></article>
-    <article class="stat-card"><span>Bekleyen görev</span><strong id="statPending">0</strong><small>Başlamayı bekliyor</small></article>
-    <article class="stat-card"><span>Tamamlanan görev</span><strong id="statVerified">0</strong><small>Tamamlanma kayıtları</small></article>
-    <article class="stat-card"><span>Aktif iş akışı</span><strong id="statFlows">0</strong><small>Tanımlı süreçler</small></article>
+  <div class="hero-strip"><div><div class="eyebrow">NEXORA AUTONOMOUS OPERATIONS</div><h2>İşini tek merkezden yönet. <span>Akıllı kararlar al.</span></h2><p>Satış, müşteri ilişkileri, görevler ve otomasyon tek bir operasyon zekâsında.</p></div><div class="hero-orb"><div class="orb-core">N</div><i></i><b></b><em></em></div></div>
+  <div class="crm-metrics">
+    <article class="metric-card"><div class="metric-head"><span>Toplam müşteri</span><b class="metric-icon cyan">♙</b></div><strong>—</strong><small>CRM bağlantısı bekleniyor</small></article>
+    <article class="metric-card"><div class="metric-head"><span>Açık fırsatlar</span><b class="metric-icon purple">◇</b></div><strong>—</strong><small>Satış hattı kuruluma hazır</small></article>
+    <article class="metric-card"><div class="metric-head"><span>Aktif görev</span><b class="metric-icon blue">▤</b></div><strong id="statActive">0</strong><small>Devam eden operasyonlar</small></article>
+    <article class="metric-card"><div class="metric-head"><span>Aktif otomasyon</span><b class="metric-icon green">⌁</b></div><strong id="statFlows">0</strong><small>Etkin iş akışları</small></article>
   </div>
-  <div class="content-grid">
-    <article class="panel wide-panel"><div class="panel-heading"><div><h2>Son görevler</h2><p>Çalışma alanındaki en son hareketler</p></div><button class="text-btn" data-goto="tasks">Tüm görevler →</button></div>
-      <div class="table-wrap"><table><thead><tr><th>Görev</th><th>Atama</th><th>Durum</th><th>Güncelleme</th></tr></thead><tbody id="recentTasks"><tr><td colspan="4">Yükleniyor…</td></tr></tbody></table></div>
+  <div class="dashboard-grid">
+    <article class="neon-panel engine-panel">
+      <div class="panel-heading"><div><div class="eyebrow">AI ORCHESTRATION</div><h2>Merkezi yapay zekâ motoru</h2><p>Gelen verileri analiz et, doğru sonraki adımı belirle.</p></div><span class="live-pill"><i></i> ÇALIŞMA ALANI HAZIR</span></div>
+      <div class="source-row"><div class="source-node"><b>＋</b><span>Yeni müşteri</span><small>CRM</small></div><div class="source-node"><b>◉</b><span>Mesaj</span><small>WhatsApp</small></div><div class="source-node"><b>✉</b><span>E-posta</span><small>Gelen kutusu</small></div><div class="source-node"><b>⌘</b><span>Webhook</span><small>API</small></div></div>
+      <div class="flow-connector"><i></i><i></i><i></i><i></i></div>
+      <div class="brain-node"><div class="brain-glow">✧</div><div><b>NEXORA AI ENGINE</b><small>Akıllı analiz ve karar desteği</small></div></div>
+      <div class="branch-lines"><span></span><span></span></div>
+      <div class="action-row"><div class="action-node"><b class="green">✓</b><span><strong>Görev oluştur</strong><small>Ekibe iş ata</small></span></div><div class="action-node"><b class="purple">↗</b><span><strong>Takip planla</strong><small>Sonraki adımı belirle</small></span></div><div class="action-node"><b class="cyan">◎</b><span><strong>Durumu güncelle</strong><small>Operasyon kaydı</small></span></div></div>
+      <p class="disclaimer">Otomatik WhatsApp, e-posta ve CRM tetikleyicileri ilgili servisler bağlandıktan sonra etkinleşir.</p>
     </article>
-    <article class="panel"><div class="panel-heading"><div><h2>NEXORA Pulse</h2><p>Operasyon risk görünümü</p></div></div><div id="pulseFindings" class="pulse-list"><p>Veriler yükleniyor…</p></div></article>
+    <article class="neon-panel task-panel"><div class="panel-heading"><div><div class="eyebrow">TASK AUTOMATION</div><h2>Görev akışı</h2><p>Son operasyon kayıtların</p></div><button class="text-btn" data-goto="tasks">Tümünü gör →</button></div><div class="task-mini-stats"><div><b id="statPending">0</b><small>Bekleyen</small></div><div><b id="statVerified">0</b><small>Tamamlanan</small></div></div><div class="table-wrap"><table><thead><tr><th>Görev</th><th>Atama</th><th>Durum</th><th>Tarih</th></tr></thead><tbody id="recentTasks"><tr><td colspan="4">Yükleniyor…</td></tr></tbody></table></div><div class="panel-foot"><span class="status-dot"></span> Görev verileri canlı Supabase çalışma alanından gelir</div></article>
   </div>
-  <article class="panel assistant-panel"><div><div class="eyebrow">NEXORA AI</div><h2>Operasyon asistanı</h2><p>Görevlerin ve çalışma alanın hakkında soru sor.</p></div><form id="aiForm"><textarea id="aiPrompt" rows="3" placeholder="Örneğin: Geciken işlerim hangileri?"></textarea><button class="primary-btn" type="submit">Asistana sor</button></form><div id="aiAnswer" class="ai-answer" hidden></div></article>
+  <div class="lower-grid">
+    <article class="neon-panel agent-panel"><div class="panel-heading"><div><div class="eyebrow">AI WORKFORCE</div><h2>Dijital çalışanlar</h2><p>Uzman asistan profillerini yönet.</p></div><button class="text-btn" data-goto="agents">Yönet →</button></div><div class="agent-tiles"><div class="agent-tile"><b>✧</b><span><strong>Lead Qualifier</strong><small>Potansiyel müşteri analizi</small></span><em>Profil oluştur</em></div><div class="agent-tile"><b>✉</b><span><strong>Email Assistant</strong><small>E-posta yanıt desteği</small></span><em>Profil oluştur</em></div><div class="agent-tile"><b>◷</b><span><strong>Task Scheduler</strong><small>Görev ve takip planlama</small></span><em>Profil oluştur</em></div></div><p class="disclaimer">Bunlar başlangıç şablonlarıdır; otonom eylem için AI ve servis bağlantıları gerekir.</p></article>
+    <article class="neon-panel pulse-panel-dark"><div class="panel-heading"><div><div class="eyebrow">REAL-TIME INTELLIGENCE</div><h2>NEXORA Pulse</h2><p>Operasyon risk görünümü</p></div><span class="pulse-icon">⌁</span></div><div id="pulseFindings" class="pulse-list"><p>Veriler yükleniyor…</p></div><div class="panel-foot">Görev tarihleri ve durumlarından hesaplanır</div></article>
+  </div>
+  <article class="neon-panel assistant-panel"><div><div class="eyebrow">NEXORA AI COPILOT</div><h2>Operasyon asistanı</h2><p>Görevlerin, iş akışların ve çalışma alanın hakkında soru sor.</p></div><form id="aiForm"><textarea id="aiPrompt" rows="3" placeholder="Örneğin: Geciken işlerim hangileri?"></textarea><button class="primary-btn" type="submit">✧ Asistana sor</button></form><div id="aiAnswer" class="ai-answer" hidden></div></article>
+  <article class="integration-ribbon"><div class="eyebrow">CONNECTED ECOSYSTEM</div><div><span>◉ Supabase <b>Bağlı</b></span><span>✉ E-posta <b>Kurulum gerekli</b></span><span>☏ WhatsApp <b>Planlandı</b></span><span>▦ CRM <b>Planlandı</b></span><span>⌘ API / Webhook <b>Planlandı</b></span></div></article>
 </section>
 
 <section class="view" id="view-tasks">
