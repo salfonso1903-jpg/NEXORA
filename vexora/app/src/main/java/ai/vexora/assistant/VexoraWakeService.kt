@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
@@ -41,6 +43,8 @@ class VexoraWakeService : Service() {
     @Volatile private var activeRecorder: AudioRecord? = null
     private var worker: Thread? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
 
     private val resumeTimeout = Runnable { resumeAfterResponse() }
 
@@ -152,21 +156,9 @@ class VexoraWakeService : Service() {
             if (minBytes <= 0) error("Mikrofon bu ses biçimini desteklemiyor.")
 
             while (running) {
-                if (waitingForResponse) {
-                    if (recorder != null) {
-                        runCatching { recorder.stop() }
-                        recorder.release()
-                        recorder = null
-                        activeRecorder = null
-                        stream?.let { recognizer.reset(it) }
-                    }
-                    Thread.sleep(80)
-                    continue
-                }
-
                 if (recorder == null) {
                     val created = AudioRecord(
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                         SAMPLE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
@@ -177,13 +169,22 @@ class VexoraWakeService : Service() {
                         error("Mikrofon başlatılamadı.")
                     }
                     created.startRecording()
+                    // Keep the microphone alive during speech output so the user can
+                    // interrupt with the wake phrase. Enable platform echo/noise
+                    // cancellation when the device exposes these effects.
+                    echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+                        runCatching { AcousticEchoCanceler.create(created.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    } else null
+                    noiseSuppressor = if (NoiseSuppressor.isAvailable()) {
+                        runCatching { NoiseSuppressor.create(created.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    } else null
                     sendListeningStatus()
                     recorder = created
                     activeRecorder = created
                 }
 
                 val count = recorder.read(pcm, 0, pcm.size)
-                if (count <= 0 || waitingForResponse || !running) continue
+                if (count <= 0 || !running) continue
                 val samples = FloatArray(count) { pcm[it] / 32768.0f }
                 val currentStream = stream ?: continue
                 val currentRecognizer = recognizer ?: continue
@@ -213,6 +214,10 @@ class VexoraWakeService : Service() {
                 runCatching { recorder.stop() }
                 recorder.release()
             }
+            runCatching { echoCanceler?.release() }
+            runCatching { noiseSuppressor?.release() }
+            echoCanceler = null
+            noiseSuppressor = null
             activeRecorder = null
             runCatching { stream?.release() }
             runCatching { recognizer?.release() }
@@ -220,7 +225,25 @@ class VexoraWakeService : Service() {
     }
 
     private fun handleRecognizedSpeech(words: String, ownerVerified: Boolean) {
-        if (!running || waitingForResponse) return
+        if (!running) return
+        // While TTS is speaking, ignore recognition unless the user says the
+        // wake phrase. This allows barge-in without treating the assistant's
+        // own spoken answer as a command.
+        if (waitingForResponse) {
+            if (!containsWakePhrase(words)) return
+            waitingForResponse = false
+            handler.removeCallbacks(resumeTimeout)
+            sendBroadcast(Intent(ACTION_BARGE_IN).setPackage(packageName))
+            val interruptedCommand = removeWakePhrase(words)
+            if (interruptedCommand.isBlank()) {
+                sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
+                return
+            }
+            waitingForResponse = true
+            sendCommand(interruptedCommand, ownerVerified)
+            handler.postDelayed(resumeTimeout, RESPONSE_TIMEOUT_MS)
+            return
+        }
         if (isStopPhrase(words)) {
             sendCommand("VEXORA dur", false)
             stopSession()
@@ -351,6 +374,7 @@ class VexoraWakeService : Service() {
         const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
         const val ACTION_ERROR = "ai.vexora.assistant.VOICE_ERROR"
         const val ACTION_LISTENING = "ai.vexora.assistant.VOICE_LISTENING"
+        const val ACTION_BARGE_IN = "ai.vexora.assistant.VOICE_BARGE_IN"
         const val EXTRA_TEXT = "recognized_text"
         const val EXTRA_OWNER_VERIFIED = "owner_voice_verified"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
