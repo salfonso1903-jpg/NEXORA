@@ -13,8 +13,9 @@ object VexoraCommandRules {
         Normalizer.normalize(value.lowercase(turkish), Normalizer.Form.NFD)
             .replace("\\p{Mn}+".toRegex(), "")
             .replace("ı", "i")
+            .replace(Regex("[.,!?;:]+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
-            .trim('.', ',', '!', '?', ';', ':')
 
     fun isStopCommand(value: String): Boolean {
         val command = normalize(value)
