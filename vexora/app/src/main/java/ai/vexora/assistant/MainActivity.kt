@@ -119,6 +119,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { openAiChat() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
+            text = if (prefs.getBoolean("share_screen_context", false))
+                "Ekran metni paylaşımı: AÇIK"
+            else "Ekran metni paylaşımı: KAPALI"
+            setOnClickListener {
+                if (prefs.getBoolean("share_screen_context", false)) {
+                    prefs.edit().putBoolean("share_screen_context", false).apply()
+                    text = "Ekran metni paylaşımı: KAPALI"
+                    respond("Ekran metni yapay zekâ servisine gönderilmeyecek.")
+                } else {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Ekran metni paylaşım izni")
+                        .setMessage("Açarsan, açık uygulamanın erişilebilir metinleri komutlarını anlaması için ayarladığın yapay zekâ servisine gönderilebilir. Özel sohbetler ve kişisel bilgiler içerebilir. Tanınan bankacılık/ödeme uygulamalarında ekran metni paylaşımı otomatik olarak engellenir; yine de tanınmayan finans uygulamalarında bu koruma garanti değildir. İstemiyorsan kapalı bırak.")
+                        .setPositiveButton("İzin ver") { _, _ ->
+                            prefs.edit().putBoolean("share_screen_context", true).apply()
+                            text = "Ekran metni paylaşımı: AÇIK"
+                            respond("Ekran metni paylaşımı açıldı. İstediğin zaman bu düğmeden kapatabilirsin.")
+                        }
+                        .setNegativeButton("Vazgeç", null)
+                        .show()
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
             text = if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu: AÇIK" else "Gölge Modu: KAPALI"
             setOnClickListener {
                 val enabled = !prefs.getBoolean("shadow_mode", false)
