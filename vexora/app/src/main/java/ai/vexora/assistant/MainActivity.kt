@@ -42,6 +42,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var heard: TextView
     private lateinit var mic: Button
+    companion object { @Volatile var isActivityVisible: Boolean = false }
     private val tr = Locale("tr", "TR")
     private var paused = false
     private var continuousMode = false
@@ -91,6 +92,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
     private val aiClient by lazy { VexoraAiClient(this) }
 
+    override fun onResume() { super.onResume(); isActivityVisible = true }
+
+    override fun onPause() { isActivityVisible = false; super.onPause() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
@@ -107,7 +112,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setTextColor(0xFF58D7FF.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Türkçe sesli kişisel asistan"; textSize = 16f; gravity = Gravity.CENTER
+            text = "Çevrim içi Türkçe yapay zekâ sesli asistan"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
@@ -460,39 +465,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAiSettings() {
-        val fields = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 8, 28, 0)
-        }
-        val endpoint = EditText(this).apply {
-            hint = "API adresi (OpenAI uyumlu)"
-            setSingleLine(true)
-            setText(aiClient.endpoint())
-        }
-        val model = EditText(this).apply {
-            hint = "Model adı"
-            setSingleLine(true)
-            setText(aiClient.model())
-        }
-        val key = EditText(this).apply {
-            hint = if (aiClient.isConfigured()) "API anahtarı kayıtlı (değiştirmek için gir)" else "API anahtarı"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        fields.addView(endpoint)
-        fields.addView(model)
-        fields.addView(key)
         android.app.AlertDialog.Builder(this)
-            .setTitle("VEXORA yapay zekâ bağlantısı")
-            .setMessage("Doğal sohbet için OpenAI uyumlu bir servis gerekir. API anahtarı Android Keystore ile şifrelenerek cihazda saklanır.")
-            .setView(fields)
-            .setPositiveButton("Kaydet") { _, _ ->
-                runCatching {
-                    aiClient.saveConfig(endpoint.text.toString(), model.text.toString(), key.text.toString())
-                }.onSuccess { respond("Yapay zekâ bağlantı ayarlarını kaydettim.") }
-                    .onFailure { respond("Ayar kaydedilemedi: ${it.message}") }
-            }
-            .setNegativeButton("İptal", null)
+            .setTitle("VEXORA çevrim içi yapay zekâ")
+            .setMessage("VEXORA güvenli bulut bağlantısını kullanır. OpenAI API anahtarı uygulamada veya APK içinde tutulmaz; Supabase sunucu gizli ayarlarında saklanır. Model sunucu tarafından seçilir. İnternet ve geçerli Supabase oturumu gerekir. API kullanımı ChatGPT aboneliğinden ayrıdır ve ayrıca ücretlendirilebilir.")
+            .setPositiveButton("Tamam", null)
             .show()
     }
 
@@ -525,7 +501,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val question = input.text.toString().trim()
             if (question.isBlank()) return@setOnClickListener
             if (!aiClient.isConfigured()) {
-                transcript.text = transcript.text.toString() + "\n\nAPI bağlantısı kurulmamış. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresi, model ve API anahtarı gir."
+                transcript.text = transcript.text.toString() + "\n\nÇevrim içi bağlantı hazır değil. İnternet bağlantını ve Supabase anonim oturum ayarını kontrol et."
                 return@setOnClickListener
             }
             input.setText("")
@@ -650,9 +626,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun askAi(userText: String) {
         if (!aiClient.isConfigured()) {
-            if (!runOfflineAssistant(userText)) {
-                respond("Ücretsiz çevrimdışı moddayım. Uygulama açma, geri gitme, kaydırma ve ekranı okuma gibi temel komutları yapabilirim; serbest yapay zekâ sohbeti ve karmaşık uygulama görevleri için ücretli API kullanmıyorum.")
-            }
+            respond("VEXORA çevrim içi yapay zekâ bağlantısı bekliyor. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresini, modelini ve API anahtarını kaydet.")
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
@@ -1182,7 +1156,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         })
     }
 
@@ -1501,6 +1475,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        isActivityVisible = false
         continuousMode = false
         listenHandler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(voiceReceiver) } catch (_: Exception) {}

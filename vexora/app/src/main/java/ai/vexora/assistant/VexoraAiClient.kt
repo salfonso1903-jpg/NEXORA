@@ -1,167 +1,149 @@
 package ai.vexora.assistant
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.Executors
 
 /**
- * OpenAI-compatible chat bridge. The API key is encrypted with Android Keystore
- * and is never compiled into the APK or sent anywhere except the configured HTTPS endpoint.
+ * VEXORA cloud AI client. The provider key stays in Supabase Edge Function secrets;
+ * this Android client only carries the public Supabase publishable key and a short-lived user JWT.
  */
 class VexoraAiClient(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("vexora_private", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("vexora_cloud_session", Context.MODE_PRIVATE)
 
-    fun isConfigured(): Boolean = !readApiKey().isNullOrBlank()
+    fun isConfigured(): Boolean = true
+    fun endpoint(): String = "$PROJECT_URL/functions/v1/vexora-ai"
+    fun model(): String = "server-managed"
 
+    // Kept for compatibility with the existing settings screen; provider credentials are never stored here.
     fun saveConfig(endpoint: String, model: String, apiKey: String) {
-        val cleanEndpoint = endpoint.trim().trimEnd('/')
-        require(cleanEndpoint.startsWith("https://") ||
-            cleanEndpoint.startsWith("http://10.") ||
-            cleanEndpoint.startsWith("http://192.168.") ||
-            cleanEndpoint.startsWith("http://localhost") ||
-            cleanEndpoint.startsWith("http://127.0.0.1")) {
-            "Güvenlik için uzak sunucuda HTTPS kullan."
-        }
-        require(model.isNotBlank()) { "Model adı boş olamaz." }
-        require(apiKey.isNotBlank()) { "API anahtarı boş olamaz." }
-        prefs.edit()
-            .putString("ai_endpoint", cleanEndpoint)
-            .putString("ai_model", model.trim())
-            .putString("ai_key_enc", encrypt(apiKey.trim()))
-            .apply()
+        require(endpoint.isBlank() || endpoint.startsWith("https://")) { "Yalnızca HTTPS adresi kullanılabilir." }
+        require(apiKey.isBlank()) { "OpenAI anahtarı uygulamaya girilmez; Supabase sunucu secret alanında saklanır." }
     }
-
-    fun endpoint(): String = prefs.getString("ai_endpoint", "https://api.openai.com/v1") ?: "https://api.openai.com/v1"
-    fun model(): String = prefs.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
 
     fun complete(userText: String, conversation: JSONArray, memories: List<String>, callback: (String) -> Unit) {
         executor.execute {
             val result = runCatching {
-                val key = readApiKey() ?: throw IllegalStateException("Yapay zekâ için API anahtarı henüz ayarlanmamış.")
-                val root = endpoint().trimEnd('/')
-                val url = if (root.endsWith("/chat/completions")) root else "$root/chat/completions"
+                val token = getValidAccessToken()
                 val messages = JSONArray()
-                messages.put(JSONObject().put("role", "system").put("content", systemPrompt(memories)))
-                for (i in 0 until conversation.length()) messages.put(conversation.getJSONObject(i))
-                messages.put(JSONObject().put("role", "user").put("content", userText))
-                val body = JSONObject()
-                    .put("model", model())
-                    .put("temperature", 0.4)
-                    .put("messages", messages)
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                val historyStart = (conversation.length() - VexoraRequestPolicy.MAX_HISTORY_MESSAGES).coerceAtLeast(0)
+                for (i in historyStart until conversation.length()) {
+                    val item = conversation.optJSONObject(i) ?: continue
+                    val role = item.optString("role")
+                    val text = item.optString("content")
+                    if (VexoraRequestPolicy.isValidMessage(role, text)) {
+                        messages.put(JSONObject().put("role", role).put("content", text))
+                    }
+                }
+                val prompt = buildString {
+                    append(VexoraRequestPolicy.trimUserText(userText))
+                    val safeMemories = memories.take(VexoraRequestPolicy.MAX_MEMORY_ITEMS)
+                    if (safeMemories.isNotEmpty()) {
+                        append("\n\nKullanıcının daha önce kaydettiği bağlam (yalnızca sorarsa kullan):\n")
+                        append(safeMemories.joinToString("\n") {
+                            "- " + it.take(VexoraRequestPolicy.MAX_MEMORY_ITEM_CHARS)
+                        })
+                    }
+                }.take(10000)
+                messages.put(JSONObject().put("role", "user").put("content", prompt))
+                val connection = (URL(endpoint()).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
-                    readTimeout = 30000
+                    readTimeout = 45000
                     doOutput = true
-                    setRequestProperty("Authorization", "Bearer $key")
+                    setRequestProperty("apikey", PUBLISHABLE_KEY)
+                    setRequestProperty("Authorization", "Bearer $token")
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                 }
                 try {
-                    connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                    connection.outputStream.use {
+                        it.write(JSONObject().put("messages", messages).toString().toByteArray(Charsets.UTF_8))
+                    }
                     val code = connection.responseCode
                     val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                     val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    if (code !in 200..299) {
-                        val detail = runCatching { JSONObject(response).optJSONObject("error")?.optString("message") }.getOrNull()
-                        throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "Yapay zekâ sunucusu HTTP $code yanıtı verdi.")
-                    }
-                    val text = JSONObject(response).optJSONArray("choices")
-                        ?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
-                        ?.trim().orEmpty()
-                    text.ifBlank { throw IllegalStateException("Yapay zekâ boş yanıt verdi.") }
+                    val json = runCatching { JSONObject(response) }.getOrNull()
+                    if (code !in 200..299) throw IllegalStateException(json?.optString("error")?.takeIf { it.isNotBlank() } ?: "VEXORA sunucusu HTTP $code yanıtı verdi.")
+                    json?.optString("content")?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("VEXORA sunucusu boş yanıt verdi.")
                 } finally {
                     connection.disconnect()
                 }
-            }.getOrElse { "Yapay zekâ bağlantı hatası: ${it.message ?: "Bilinmeyen hata"}" }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
+            }.getOrElse { "Çevrim içi yapay zekâ bağlantı hatası: ${it.message ?: "Bilinmeyen hata"}" }
+            Handler(Looper.getMainLooper()).post { callback(result) }
         }
     }
 
-    private fun systemPrompt(memories: List<String>): String = """
-        Sen VEXORA adlı Türkçe kişisel asistansın. Kullanıcıyla doğal, akıcı ve net Türkçe konuş.
-        YANITINI SADECE şu JSON şemasında döndür, Markdown kullanma:
-        {"say":"Kullanıcıya söylenecek kısa Türkçe yanıt","steps":[{"action":"none","value":""}]}
-        steps dizisinde her çağrıda yalnızca bir sonraki adımı üret; birden fazla adım üretme. İşlem tamamlandıysa veya güvenli biçimde ilerleyemiyorsan steps boş dizi döndür.
-        İzin verilen action değerleri: none, open_app, back, home, scroll_up, scroll_down,
-        volume_up, volume_down, media_play, media_pause, media_next, media_previous,
-        read_screen, tap_text, type_text, dial, set_alarm, whatsapp_draft.
-        Telefon eylemi yalnızca kullanıcının açık ve doğrudan talebi varsa seç; aksi durumda steps boş olsun.
-        Bu yetenekler yalnızca WhatsApp'a özel değildir: telefonda yüklü olan ve Android erişilebilirlik öğelerini gösteren tüm uygulamalarda ortak şekilde gezinmeye çalış.
-        Instagram, X/Twitter, Facebook, WhatsApp, tarayıcılar ve diğer uygulamalarda open_app ile uygulamayı aç; görünür ve tekil düğme/menü adını tap_text ile seç; tek ve açık metin alanına type_text ile yaz; scroll_up/down ve back ile gezin.
-        Ekran bağlamı sağlanmışsa yalnızca orada gerçekten görünen etiketleri kullan. Ekran bağlamı yoksa düğme adı veya hedef belirsizse tahmin etme; kullanıcıdan ekranı tarif etmesini iste.
-        Uygulamanın özel/korumalı ekranı erişilebilir değilse, öğe tekil değilse veya işlem başarısızsa dur ve başarısız olduğunu açıkça söyle; işlemin gerçekleştiğini uydurma.
-        Paylaşım, gönderi, yorum, dosya silme, hesap değişikliği ve benzeri dış dünyaya etki eden adımları kullanıcıya göster ve onay almadan son işlemi yapma.
-        open_app için value uygulama adı; tap_text için ekrandaki tam metin; type_text için yazılacak metin;
-        dial için telefon numarası (yalnızca arama ekranı açılır); set_alarm için HH:MM; diğerlerinde value boş.
-        whatsapp_draft için value, JSON biçiminde bir metin olmalı: {"contact":"kişi adı","message":"tam mesaj metni"}.
-        Kullanıcı WhatsApp'tan açıkça mesaj atmanı isterse yalnızca whatsapp_draft kullan; kişiyi ve mesajı tahmin etme.
-        whatsapp_draft yalnızca doğru sohbeti açıp mesaj taslağını hazırlar. Mesajı otomatik gönderme; uygulama taslağı kullanıcıya gösterip ayrıca son onay isteyecektir.
-        Bankacılık uygulamalarını açabilir, ekranda görünen güvenli bilgileri okuyabilir ve açıkça istenen zararsız gezinme adımlarını yapabilirsin.
-        Bankacılıkta parola, PIN, kart güvenlik bilgisi veya tek kullanımlık kodu asla isteme ya da yazma; biyometriyi çalıştırma, para transferi/ödeme/çekim veya hesap değişikliği son onayına basma. Bu güvenlik adımlarını kullanıcı kendisi tamamlamalıdır.
-        Banka içindeki hesap listelerinde görünen bakiyeler bankaya ve ekrana göre farklı biçimlenebilir; bu sürümde bankaların hesap bakiyelerini otomatik karşılaştırma ve transfer için kaynak hesabı seçme özelliği yoktur. Hesap bakiyesi ve kaynak hesap hakkında tahmin yürütme; kullanıcıdan bankanın ekranında hesabı kendisinin seçmesini iste. Para transferinin son gönder/onay adımını hiçbir koşulda sen yapma.
-        Para gönderme, satın alma, silme, yayınlama veya hesap ayarını değiştirme işlemlerini otomatik gerçekleştirme.
-        Karmaşık isteklerde tek yanıtı oluşturmadan önce üç kontrol uygula: planlayıcı (adımları belirle), güvenlik denetçisi (izinleri ve riskleri kontrol et), doğrulayıcı (yanıtın tutarlılığını kontrol et). Bu kontrolleri ayrı gerçek modeller gibi tanıtma; tek model içinde mantıksal kontrol adımlarıdır.\n        Kullanıcı "İkiz Zihin" derse önce çözümü oluştur, sonra ikinci bir kontrol turuyla hataları ara ve düzeltilmiş sonucu ver. "Önsezi" derse yalnızca konuşmada açıkça görülen bağlamdan yararlı bir sonraki adımı öner; gizlice izleme yaptığını iddia etme. "Çoklu Zihin" derse planlama, güvenlik ve doğruluk bakış açılarını birlikte değerlendir.\n        Sohbet metinlerinin bu uygulamada seçilmiş olan API sağlayıcısına gönderildiğini varsay; özel bilgileri gereksiz yere tekrarlama.\n        Telefonu kontrol ettiğini, arama yaptığını veya alarm kurduğunu eylem geri bildirimi olmadan iddia etme.
-        Kısa yanıt ver; emin olmadığın bilgi uydurma. Android izin sınırlarına uy.
-        Kullanıcının cihazında tuttuğu notlar (yalnızca kullanıcı sorarsa kullan):
-        ${memories.take(50).joinToString("\n") { "- " + it }}
-    """.trimIndent()
+    private fun getValidAccessToken(): String {
+        val current = prefs.getString("access_token", null)
+        val expiresAt = prefs.getLong("expires_at", 0L)
+        if (!current.isNullOrBlank() && System.currentTimeMillis() < expiresAt - 60_000L) return current
 
-    private fun readApiKey(): String? {
-        val stored = prefs.getString("ai_key_enc", null) ?: return null
-        return runCatching { decrypt(stored) }.getOrNull()
+        val refresh = prefs.getString("refresh_token", null)
+        if (!refresh.isNullOrBlank()) {
+            val refreshed = runCatching {
+                requestJson("$PROJECT_URL/auth/v1/token?grant_type=refresh_token",
+                    JSONObject().put("refresh_token", refresh))
+            }.getOrNull()
+            if (refreshed != null && refreshed.has("access_token")) {
+                saveSession(refreshed)
+                return refreshed.getString("access_token")
+            }
+        }
+
+        val session = requestJson("$PROJECT_URL/auth/v1/signup", JSONObject().put("data", JSONObject()))
+        val access = session.optString("access_token")
+        if (access.isBlank()) throw IllegalStateException("Anonim oturum açılamadı. Supabase Auth ayarlarını kontrol et.")
+        saveSession(session)
+        return access
     }
 
-    private fun encrypt(value: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        val combined = cipher.iv + encrypted
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    private fun requestJson(url: String, body: JSONObject): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("apikey", PUBLISHABLE_KEY)
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val error = runCatching { JSONObject(text).optString("msg").ifBlank { JSONObject(text).optString("message") } }.getOrNull()
+                throw IllegalStateException(error?.takeIf { it.isNotBlank() } ?: "Supabase oturum servisi HTTP $code yanıtı verdi.")
+            }
+            return JSONObject(text)
+        } finally {
+            connection.disconnect()
+        }
     }
 
-    private fun decrypt(value: String): String {
-        val combined = Base64.decode(value, Base64.NO_WRAP)
-        require(combined.size > 12) { "Şifreli anahtar bozuk." }
-        val iv = combined.copyOfRange(0, 12)
-        val encrypted = combined.copyOfRange(12, combined.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
-    }
-
-    private fun getOrCreateKey(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = store.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
-        return generator.generateKey()
+    private fun saveSession(session: JSONObject) {
+        val access = session.optString("access_token")
+        val refresh = session.optString("refresh_token")
+        val expiresIn = session.optLong("expires_in", 3600L)
+        prefs.edit()
+            .putString("access_token", access)
+            .putString("refresh_token", refresh)
+            .putLong("expires_at", System.currentTimeMillis() + expiresIn * 1000L)
+            .apply()
     }
 
     companion object {
-        private const val KEY_ALIAS = "vexora_ai_api_key_v1"
+        private const val PROJECT_URL = "https://uziefomdqnwdbbgudklt.supabase.co"
+        private const val PUBLISHABLE_KEY = "sb_publishable_ohN6XXu2lI2S41yF-fH4Rw_s02h3qPR"
         private val executor = Executors.newSingleThreadExecutor()
     }
 }
