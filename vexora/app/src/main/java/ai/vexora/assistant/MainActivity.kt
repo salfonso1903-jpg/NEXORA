@@ -104,7 +104,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setTextColor(0xFF58D7FF.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Çevrim içi Türkçe yapay zekâ sesli asistan"; textSize = 16f; gravity = Gravity.CENTER
+            text = "Türkçe sesli telefon asistanı • yerel mod ücretsiz"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
@@ -150,7 +150,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setOnClickListener { showVexoraSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
-            text = "Yapay zekâ bağlantısı"
+            text = "Çevrim içi yapay zekâ (isteğe bağlı)"
             setOnClickListener { showAiSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
@@ -448,7 +448,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == 21) {
             val audioGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (audioGranted) respond("Mikrofon izni hazır. Erişilebilirlik izni gerekmiyor.")
+            if (audioGranted) respond("Mikrofon izni hazır. Ekran kontrolü isteğe bağlıdır; Android Erişilebilirlik ayarlarından ayrıca etkinleştirilir.")
             else respond("Sesli komutlar için mikrofon izni gerekli.")
         }
     }
@@ -603,7 +603,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             command in setOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") -> {
                 val result = VexoraAccessibilityService.perform("home")
-                if (result.startsWith("Telefon kontrolu kapali")) respond(openHomeScreen()) else respond(result)
+                if (VexoraCommandRules.normalize(result).startsWith("telefon kontrolu kapali")) respond(openHomeScreen()) else respond(result)
                 return true
             }
             command.contains("son uygulamalar") || command in setOf("uygulama degistir", "son uygulamalari ac") -> {
