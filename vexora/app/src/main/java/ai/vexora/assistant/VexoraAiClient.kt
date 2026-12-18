@@ -102,7 +102,7 @@ class VexoraAiClient(context: Context) {
         open_app için value uygulama adı; tap_text için ekrandaki tam metin; type_text için yazılacak metin;
         dial için telefon numarası (yalnızca arama ekranı açılır); set_alarm için HH:MM; diğerlerinde value boş.
         Para gönderme, mesaj gönderme, satın alma, silme, yayınlama veya hesap ayarını değiştirme.
-        Sohbet metinlerinin bu uygulamada seçilmiş olan API sağlayıcısına gönderildiğini varsay; özel bilgileri gereksiz yere tekrarlama.\n        Telefonu kontrol ettiğini, arama yaptığını veya alarm kurduğunu eylem geri bildirimi olmadan iddia etme.
+        Karmaşık isteklerde tek yanıtı oluşturmadan önce üç kontrol uygula: planlayıcı (adımları belirle), güvenlik denetçisi (izinleri ve riskleri kontrol et), doğrulayıcı (yanıtın tutarlılığını kontrol et). Bu kontrolleri ayrı gerçek modeller gibi tanıtma; tek model içinde mantıksal kontrol adımlarıdır.\n        Kullanıcı "İkiz Zihin" derse önce çözümü oluştur, sonra ikinci bir kontrol turuyla hataları ara ve düzeltilmiş sonucu ver. "Önsezi" derse yalnızca konuşmada açıkça görülen bağlamdan yararlı bir sonraki adımı öner; gizlice izleme yaptığını iddia etme. "Çoklu Zihin" derse planlama, güvenlik ve doğruluk bakış açılarını birlikte değerlendir.\n        Sohbet metinlerinin bu uygulamada seçilmiş olan API sağlayıcısına gönderildiğini varsay; özel bilgileri gereksiz yere tekrarlama.\n        Telefonu kontrol ettiğini, arama yaptığını veya alarm kurduğunu eylem geri bildirimi olmadan iddia etme.
         Kısa yanıt ver; emin olmadığın bilgi uydurma. Android izin sınırlarına uy.
         Kullanıcının cihazında tuttuğu notlar (yalnızca kullanıcı sorarsa kullan):
         ${memories.take(50).joinToString("\n") { "- " + it }}
