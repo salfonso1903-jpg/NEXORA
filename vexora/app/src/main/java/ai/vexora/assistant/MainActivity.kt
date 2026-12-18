@@ -62,10 +62,20 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
             if (spoken.isNotBlank()) {
                 heard.text = spoken
-                if (intent?.getBooleanExtra(VexoraWakeService.EXTRA_OWNER_VERIFIED, false) == true) {
-                    execute(spoken)
-                } else {
+                // Voice similarity is only a convenience signal, not secure authentication.
+                // While a recognized banking/payment app is foreground, always require
+                // Android device-owner verification regardless of the voice-match result.
+                val foregroundPackage = VexoraAccessibilityService.instance
+                    ?.activePackageName().orEmpty()
+                val financialAppForeground = foregroundPackage.isNotBlank() &&
+                    isRecognizedFinancialApp(foregroundPackage)
+                val voiceMatched = intent?.getBooleanExtra(
+                    VexoraWakeService.EXTRA_OWNER_VERIFIED, false
+                ) == true
+                if (financialAppForeground || !voiceMatched) {
                     authenticateOwnerForCommand(spoken)
+                } else {
+                    execute(spoken)
                 }
             }
         }
