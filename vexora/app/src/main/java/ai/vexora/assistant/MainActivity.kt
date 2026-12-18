@@ -307,8 +307,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun describeAiStep(step: Pair<String, String>): String {
+        if (step.first != "whatsapp_draft") {
+            return step.first + if (step.second.isBlank()) "" else ": " + step.second
+        }
+        val request = runCatching { JSONObject(step.second) }.getOrNull()
+        val contact = request?.optString("contact").orEmpty()
+        val message = request?.optString("message").orEmpty()
+        return if (contact.isBlank() || message.isBlank()) {
+            "WhatsApp mesaj taslağını hazırla (gönderim için ayrıca onay iste)"
+        } else {
+            "WhatsApp'ta $contact kişisine şu mesajı hazırla: $message (gönderim için ayrıca onay iste)"
+        }
+    }
+
     private fun showShadowPlan(reply: String, steps: List<Pair<String, String>>) {
-        val plan = steps.mapIndexed { index, step -> (index + 1).toString() + ". " + step.first + if (step.second.isBlank()) "" else ": " + step.second }
+        val plan = steps.mapIndexed { index, step -> (index + 1).toString() + ". " + describeAiStep(step) }
             .joinToString("\n")
         android.app.AlertDialog.Builder(this)
             .setTitle("Gölge Modu • işlem provası")
@@ -379,9 +393,156 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val (action, value) = steps[index]
+        if (action == "whatsapp_draft") {
+            prepareWhatsAppDraft(value) { result ->
+                result.takeIf { it.isNotBlank() }?.let { feedback.add(it) }
+                onComplete(feedback.joinToString(" "))
+            }
+            return
+        }
         executeAiAction(action, value)?.takeIf { it.isNotBlank() }?.let { feedback.add(it) }
         if (index == steps.lastIndex) onComplete(feedback.joinToString(" "))
         else listenHandler.postDelayed({ executeAiSteps(steps, index + 1, feedback, onComplete) }, 850L)
+    }
+
+    /**
+     * Local command path for the most common WhatsApp phrasing. This path does
+     * not require an AI API key and never sends without the in-app confirmation.
+     * Example: "WhatsApp'a gir Ahmet'e mesaj at: Merhaba, nasılsın?"
+     */
+    private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
+        val normalized = norm(raw)
+        val looksLikeWhatsAppMessage = normalized.contains("whatsapp") &&
+            Regex("""mesaj\s+(at|gonder|yaz)""").containsMatchIn(normalized)
+        if (!looksLikeWhatsAppMessage) return false
+
+        val pattern = Regex(
+            """whatsapp(?:['’](?:a|ta|tan|dan)|a|ta|tan|dan)?\s+(?:uygulamasina\s+)?(?:gir\s*,?\s*)?(.+?)\s+mesaj\s+(?:at|gönder|gonder)\s*[:,]?\s*(.+)$""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val match = pattern.find(raw)
+        if (match == null) {
+            respond("Kişiyi ve mesajı şu şekilde söyle: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
+            return true
+        }
+        var contact = match.groupValues[1].trim().trim(',', ':', ';', ' ')
+        contact = contact.replace(Regex("""['’](?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
+        var message = match.groupValues[2].trim()
+        message = message.replace(
+            Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\s*[:,]?\s*""", RegexOption.IGNORE_CASE),
+            ""
+        ).trim()
+        val normalizedContact = norm(contact)
+        if (contact.isBlank() || normalizedContact in setOf("su kisi", "su kisiye", "bu kisi", "bu kisiye", "birine", "kisi")) {
+            respond("Hangi kişiye mesaj atacağımı belirt. Örneğin: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
+            return true
+        }
+        if (message.isBlank()) {
+            respond("Mesaj metni eksik. Mesajı da söylemelisin.")
+            return true
+        }
+        val payload = JSONObject().put("contact", contact).put("message", message).toString()
+        val step = "whatsapp_draft" to payload
+        if (prefs.getBoolean("shadow_mode", false)) {
+            showShadowPlan("WhatsApp mesaj taslağı hazırlanacak. Henüz mesaj gönderilmeyecek.", listOf(step))
+        } else {
+            prepareWhatsAppDraft(payload) { feedback -> respond(feedback) }
+        }
+        return true
+    }
+
+    private fun prepareWhatsAppDraft(payload: String, onComplete: (String) -> Unit) {
+        val request = runCatching { JSONObject(payload) }.getOrNull()
+        val contact = request?.optString("contact")?.trim().orEmpty()
+        val message = request?.optString("message")?.trim().orEmpty()
+        if (contact.isBlank() || message.isBlank()) {
+            onComplete("WhatsApp mesajı için kişi adı ve mesaj metni net değil. İkisini de söyleyebilir misin?")
+            return
+        }
+        val accessibility = VexoraAccessibilityService.instance
+        if (accessibility == null) {
+            onComplete("Telefon kontrol izni etkin değil. VEXORA için Android Erişilebilirlik iznini açmalısın.")
+            return
+        }
+        val whatsappPackage = listOf("com.whatsapp", "com.whatsapp.w4b")
+            .firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+        if (whatsappPackage == null) {
+            onComplete("Bu telefonda WhatsApp veya WhatsApp Business bulunamadı.")
+            return
+        }
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(whatsappPackage)
+                ?: throw IllegalStateException("WhatsApp başlatılamadı.")
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launch)
+        } catch (error: Exception) {
+            onComplete("WhatsApp açılamadı: ${error.message ?: "bilinmeyen hata"}")
+            return
+        }
+
+        listenHandler.postDelayed({
+            if (!accessibility.isWhatsAppForeground()) {
+                onComplete("WhatsApp ekranı doğrulanamadı. İşlemi güvenli şekilde durdurdum.")
+                return@postDelayed
+            }
+            val searchOpened = accessibility.clickAnyUniqueText(
+                listOf("Ara", "Search", "Sohbetlerde ara", "Search in WhatsApp")
+            )
+            if (!searchOpened) {
+                onComplete("WhatsApp arama düğmesini tek ve kesin olarak bulamadım. Yanlış kişiye gitmemek için durdurdum.")
+                return@postDelayed
+            }
+            listenHandler.postDelayed({
+                if (!accessibility.typeIntoUnambiguousField(contact)) {
+                    onComplete("WhatsApp kişi arama alanını güvenle seçemedim. İşlemi durdurdum.")
+                    return@postDelayed
+                }
+                listenHandler.postDelayed({
+                    val selectedContact = contact.takeIf { accessibility.clickUniqueText(it) }
+                    if (selectedContact == null) {
+                        onComplete("“$contact” kişisini tek ve kesin sonuç olarak bulamadım. Benzer isimli kişiye yanlışlıkla mesaj gitmesin diye durdurdum.")
+                        return@postDelayed
+                    }
+                    listenHandler.postDelayed({
+                        if (!accessibility.isWhatsAppForeground() || !accessibility.visibleTextContains(selectedContact)) {
+                            onComplete("Açılan sohbetin $selectedContact kişisine ait olduğunu doğrulayamadım. Mesaj yazmadım.")
+                            return@postDelayed
+                        }
+                        if (!accessibility.typeIntoUnambiguousField(message)) {
+                            onComplete("Mesaj alanını güvenle seçemedim. Mesaj taslağı yazılmadı.")
+                            return@postDelayed
+                        }
+                        listenHandler.postDelayed({
+                            if (!accessibility.isWhatsAppForeground() ||
+                                !accessibility.visibleTextContains(selectedContact) ||
+                                !accessibility.visibleTextContains(message)) {
+                                onComplete("Mesaj taslağını ve sohbeti doğrulayamadım. Gönderim yapılmadı.")
+                                return@postDelayed
+                            }
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("WhatsApp mesajını gönder?")
+                                .setMessage("Alıcı: $selectedContact\n\nMesaj:\n$message\n\nVEXORA mesajı hazırladı. Gönderme işlemi yalnızca bu onaydan sonra yapılır.")
+                                .setPositiveButton("Mesajı gönder") { _, _ ->
+                                    val current = VexoraAccessibilityService.instance
+                                    if (current == null || !current.isWhatsAppForeground() ||
+                                        !current.visibleTextContains(selectedContact) || !current.visibleTextContains(message)) {
+                                        onComplete("WhatsApp ekranı değiştiği için mesajı göndermedim.")
+                                    } else if (current.clickExactText("Gönder") || current.clickExactText("Send")) {
+                                        onComplete("WhatsApp'taki Gönder düğmesine bastım. Teslim durumunu WhatsApp konuşmasından kontrol et.")
+                                    } else {
+                                        onComplete("Mesaj taslağı hazır. Gönder düğmesini güvenle ayırt edemediğim için göndermedim; WhatsApp'ta kendin gönderebilirsin.")
+                                    }
+                                }
+                                .setNegativeButton("İptal") { _, _ ->
+                                    onComplete("Mesaj iptal edildi; WhatsApp'ta gönderilmedi.")
+                                }
+                                .setOnCancelListener { onComplete("Mesaj iptal edildi; WhatsApp'ta gönderilmedi.") }
+                                .show()
+                        }, 500L)
+                    }, 900L)
+                }, 1200L)
+            }, 600L)
+        }, 1700L)
     }
 
     private fun executeAiAction(action: String, value: String): String? {
@@ -537,6 +698,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Gölge Modu kapatıldı.")
             return
         }
+        if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (prefs.getBoolean("shadow_mode", false)) {
             askAi(raw)
             return
