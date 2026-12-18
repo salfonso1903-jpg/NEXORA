@@ -23,6 +23,7 @@ object BankAccountReader {
         val normalized = when {
             cleaned.contains(',') -> cleaned.replace(".", "").replace(',', '.')
             cleaned.count { it == '.' } > 1 -> cleaned.replace(".", "")
+            cleaned.matches(Regex("[0-9]+\\.[0-9]{3}")) -> cleaned.replace(".", "")
             else -> cleaned
         }
         return normalized.toDoubleOrNull()
