@@ -498,3 +498,29 @@ input::placeholder,textarea::placeholder{color:#6f83a5}
  #view-overview>.integration-ribbon{grid-column:1/-1;grid-row:5}
  #view-overview .integration-ribbon>div:last-child{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
+
+/* Fix mobile viewport scaling: never shrink the whole app with browser zoom */
+@media(max-width:700px){
+ .app-shell{display:block!important;width:100%!important;zoom:1!important;min-height:100vh}
+ .sidebar{position:fixed!important;z-index:50;left:-270px!important;top:0;bottom:0;width:230px!important;min-height:100vh;transition:left .25s}
+ .sidebar.open{left:0!important}
+ .main-area{width:100%!important;min-width:0!important}
+ .mobile-menu{display:block!important}
+ .topbar{height:58px;padding:0 14px}
+ .page-wrap{padding:14px 12px 28px}
+ #view-overview.active{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:12px}
+ #view-overview>.page-heading,
+ #view-overview .engine-panel,
+ #view-overview .task-panel,
+ #view-overview .agent-panel,
+ #view-overview .pulse-panel-dark,
+ #view-overview .communication-panel,
+ #view-overview .crm-overview,
+ #view-overview .campaign-panel,
+ #view-overview>.integration-ribbon{grid-column:1!important;grid-row:auto!important}
+ #view-overview .engine-panel{min-height:0}
+ #view-overview .source-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-overview .action-row{grid-template-columns:1fr}
+ #view-overview .action-node:last-child{grid-column:auto;max-width:none}
+ #view-overview .integration-ribbon>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
