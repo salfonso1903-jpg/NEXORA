@@ -1,6 +1,7 @@
 package ai.vexora.assistant
 
 import android.Manifest
+import android.os.Build
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,6 +67,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showVexoraSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
+            text = "VEXORA için izinleri ayarla"
+            textSize = 16f
+            setOnClickListener { requestVexoraPermissions() }
+        }, LinearLayout.LayoutParams(-1, 56))
+        root.addView(Button(this).apply {
             text = "Telefon kontrol iznini aç"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }, LinearLayout.LayoutParams(-1, 52))
@@ -77,6 +83,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
+    }
+
+    private fun requestVexoraPermissions() {
+        val missing = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            missing.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), 21)
+            return
+        }
+        openAccessibilitySetup()
+    }
+
+    private fun openAccessibilitySetup() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Telefon kontrol izni")
+            .setMessage("VEXORA'nın ekrandaki öğeleri okuyup dokunabilmesi ve kaydırabilmesi için Android Erişilebilirlik ayarından VEXORA hizmetini sen etkinleştirmelisin. Android güvenlik nedeniyle bu izni uygulama kendi kendine veremez.")
+            .setPositiveButton("Ayarlara git") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("Daha sonra", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 21) {
+            val audioGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (audioGranted) openAccessibilitySetup()
+            else respond("Sesli komutlar için mikrofon izni gerekli.")
+        }
     }
 
     private fun showVexoraSettings() {
