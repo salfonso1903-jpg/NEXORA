@@ -48,6 +48,9 @@ jobs:
       - name: Verify Sherpa dependency resolution
         working-directory: vexora
         run: gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
+      - name: Run unit tests
+        working-directory: vexora
+        run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         working-directory: vexora
         run: gradle --no-daemon assembleDebug
