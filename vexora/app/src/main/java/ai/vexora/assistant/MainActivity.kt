@@ -495,8 +495,13 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         send.setOnClickListener {
             val question = input.text.toString().trim()
             if (question.isBlank()) return@setOnClickListener
-            if (!aiClient.isConfigured()) {
-                transcript.text = transcript.text.toString() + "\n\nÇevrim içi bağlantı hazır değil. İnternet bağlantını ve Supabase anonim oturum ayarını kontrol et."
+            if (!prefs.getBoolean("cloud_ai_enabled", false)) {
+                input.setText("")
+                transcript.text = transcript.text.toString() + "\n\nSen: " + question
+                val handled = runOfflineAssistant(question)
+                transcript.text = transcript.text.toString() + if (handled)
+                    "\nVEXORA: Komutu cihazda, ücretli API kullanmadan işledim."
+                else "\nVEXORA: Bu ifade yerel komut motorunda yok. Ücretli API'ye göndermedim; telefon işlemleri için net bir komut söyle."
                 return@setOnClickListener
             }
             input.setText("")
@@ -519,8 +524,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun runForesight() {
-        if (!aiClient.isConfigured()) {
-            respond("Gerçek Önsezi için önce yapay zekâ bağlantısını kurmalısın.")
+        if (!prefs.getBoolean("cloud_ai_enabled", false)) {
+            respond("Gerçek Önsezi bulut yapay zekâsı gerektiriyor. Ücret çıkmaması için şu anda kapalı; yerel telefon komutları çalışmaya devam ediyor.")
             return
         }
         val visible = "Ekran içeriği erişilebilirlik olmadan otomatik okunmaz. Yalnızca kullanıcının VEXORA'ya açıkça yazdığı veya paylaştığı bilgiler kullanılabilir."
@@ -1181,8 +1186,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             "whatsapp_draft" -> "WhatsApp paylaşımı kullanıcı tarafından seçilmelidir."
-            "back", "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text" ->
-                "Bu işlem başka uygulamada erişilebilirlik veya sistem yetkisi gerektirir. VEXORA bu yetkiyi istemez; işlemi uygulamanın içinde sen tamamlayabilirsin."
+            "back", "home", "recents", "notifications", "quick_settings",
+            "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text" ->
+                VexoraAccessibilityService.perform(action, value)
             else -> null
         }
     }
