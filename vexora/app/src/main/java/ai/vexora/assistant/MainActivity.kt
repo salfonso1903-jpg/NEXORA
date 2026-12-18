@@ -372,7 +372,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val memories = if (asksAboutMemory)
             (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
         else emptyList()
-        aiClient.complete(userText, history, memories) { rawResponse ->
+        val accessibility = VexoraAccessibilityService.instance
+        val activePackage = accessibility?.activePackageName().orEmpty()
+        val screenContext = if (prefs.getBoolean("share_screen_context", false) &&
+            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
+            accessibility?.readVisibleText()?.take(1800).orEmpty()
+        } else ""
+        val contextualRequest = if (screenContext.isNotBlank()) {
+            "KULLANICI KOMUTU: $userText\\n\\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı ekran metni paylaşımını açtı):\\n$screenContext\\n\\nYalnızca bu görünür bağlama dayan; ekranda olmayan düğme veya kişi uydurma."
+        } else userText
+        aiClient.complete(contextualRequest, history, memories) { rawResponse ->
             val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
             val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
             val updated = JSONArray(history.toString())
@@ -403,6 +412,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+    private fun isRecognizedFinancialApp(packageName: String): Boolean {
+        val label = runCatching {
+            packageManager.getApplicationLabel(
+                packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
+            ).toString()
+        }.getOrDefault("")
+        val identity = norm("$packageName $label")
+        val markers = listOf(
+            "bank", "banka", "ziraat", "isbank", "is bank", "garanti", "akbank",
+            "yapikredi", "yapi kredi", "vakif", "halkbank", "qnb", "denizbank",
+            "kuveyt", "albaraka", "enpara", "papara", "ininal", "paycell", "tosla",
+            "finans", "mobilbank", "cepmatik", "wallet", "odeme", "payment",
+            "com.turkiye", "com.akbank", "com.garanti", "com.ykb", "com.ziraat"
+        )
+        return markers.any { identity.contains(norm(it)) }
     }
 
     private fun executeAiSteps(
@@ -585,8 +611,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçtim." }
             "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
                 ?: "Ekrandaki metni okuyamadım."
-            "tap_text" -> if (accessibility?.clickText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda bulamadım."
-            "type_text" -> if (accessibility?.typeText(value) == true) "Metni yazdım." else "Metni yazmak için önce bir alan seç."
+            "tap_text" -> if (accessibility?.clickUniqueText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda bulamadım."
+            "type_text" -> if (accessibility?.typeIntoUnambiguousField(value) == true) "Metni yazdım." else "Metni yazmak için önce bir alan seç."
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             else -> null
