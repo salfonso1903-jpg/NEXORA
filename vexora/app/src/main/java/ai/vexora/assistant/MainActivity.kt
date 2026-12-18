@@ -18,6 +18,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.*
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -514,8 +515,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(AlarmClock.EXTRA_HOUR, hour); putExtra(AlarmClock.EXTRA_MINUTES, minute)
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
         }
-        if (intent.resolveActivity(packageManager) != null) startActivity(intent)
-        else respond("Bu cihazda alarm uygulaması bulunamadı.")
+        if (intent.resolveActivity(packageManager) != null) {
+            startActivity(intent)
+            respond("$hour:$minute alarmını ayarlamak için saat uygulamasını açtım.")
+        } else respond("Bu cihazda alarm uygulaması bulunamadı.")
     }
 
     private fun dial(number: String) {
@@ -526,7 +529,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun respond(message: String) {
         status.text = message
-        if (::tts.isInitialized) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
+        if (::tts.isInitialized) {
+            tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
+        } else {
+            resumeVoiceRecognition()
+        }
     }
 
     override fun onInit(statusCode: Int) {
@@ -534,7 +541,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val result = tts.setLanguage(tr)
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED)
                 status.text = "Türkçe ses paketi cihazda yüklü olmayabilir."
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { resumeVoiceRecognition() }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { resumeVoiceRecognition() }
+                override fun onError(utteranceId: String?, errorCode: Int) { resumeVoiceRecognition() }
+            })
         }
+    }
+
+    private fun resumeVoiceRecognition() {
+        sendBroadcast(Intent(VexoraWakeService.ACTION_RESUME).setPackage(packageName))
     }
 
     override fun onDestroy() {
