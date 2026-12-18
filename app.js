@@ -63,7 +63,7 @@ $('#authForm').addEventListener('submit',async e=>{
  busy(form,true);
  try{
   const request=signup
-   ? supabase.auth.signUp({email,password,options:{data:{display_name:$('#authName').value.trim()||email.split('@')[0]}}})
+   ? supabase.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin,data:{display_name:$('#authName').value.trim()||email.split('@')[0]}}})
    : supabase.auth.signInWithPassword({email,password});
   const result=await Promise.race([
    request,
@@ -71,16 +71,27 @@ $('#authForm').addEventListener('submit',async e=>{
   ]);
   if(result.error) throw result.error;
   if(signup&&!result.data.session){
-   $('#authMessage').textContent='Hesabın oluşturuldu. E-postanı doğrula, ardından giriş yap.';
+   $('#authMessage').textContent='Hesabın oluşturuldu. E-postanı doğrula, ardından giriş yap.';$('#resendConfirm').hidden=false;
    return;
   }
   user=result.data.user;
   await loadWorkspace();
  }catch(error){
-  $('#authMessage').textContent=error?.message||'İşlem tamamlanamadı. Tekrar dene.';
+  $('#authMessage').textContent=error?.message||'İşlem tamamlanamadı. Tekrar dene.';if(/not confirmed|email not confirmed/i.test(error?.message||''))$('#resendConfirm').hidden=false;
  }finally{
   busy(form,false);
  }
+});
+$('#resendConfirm').addEventListener('click',async()=>{
+ const email=$('#authEmail').value.trim();
+ if(!email){$('#authMessage').textContent='Önce e-posta adresini yaz.';return}
+ const button=$('#resendConfirm');button.disabled=true;button.textContent='Gönderiliyor…';
+ try{
+  const {error}=await supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:window.location.origin}});
+  if(error)throw error;
+  $('#authMessage').textContent='Yeni doğrulama e-postası gönderildi. Gelen kutunu ve spam klasörünü kontrol et.';
+ }catch(error){$('#authMessage').textContent=error?.message||'E-posta gönderilemedi.'}
+ finally{button.disabled=false;button.textContent='Doğrulama e-postasını yeniden gönder'}
 });
 $('#workspaceForm').addEventListener('submit',async e=>{e.preventDefault();busy(e.currentTarget,true);const {data:o,error}=await supabase.from('organizations').insert({name:$('#companyName').value.trim(),owner_user_id:user.id}).select('id,name').single();if(error){busy(e.currentTarget,false);return $('#workspaceMessage').textContent=error.message}const {error:me}=await supabase.from('organization_members').insert({organization_id:o.id,user_id:user.id,role:'owner'});busy(e.currentTarget,false);if(me)return $('#workspaceMessage').textContent=me.message;org=o;showApp();await refreshAll()});
 $('#taskForm').addEventListener('submit',async e=>{e.preventDefault();const due=$('#taskDueAt').value;const {error}=await supabase.from('tasks').insert({organization_id:org.id,title:$('#taskName').value.trim(),description:$('#taskDescription').value.trim(),priority:({'Normal':'normal','Yüksek':'high','Kritik':'urgent'})[$('#taskPriority').value],assigned_to:$('#taskOwner').value==='self'?user.id:null,due_at:due?new Date(due).toISOString():null,created_by:user.id});if(error)return toast(error.message);e.target.reset();closeModal();await loadTasks();showView('tasks');toast('Görev kaydedildi')});
