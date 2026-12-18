@@ -48,6 +48,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private val listenHandler = Handler(Looper.getMainLooper())
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == VexoraWakeService.ACTION_LISTENING) {
+                status.text = "Mikrofon açık. Ekran kapalıyken de dinliyorum."
+                return
+            }
             if (intent?.action == VexoraWakeService.ACTION_READY) {
                 status.text = "Seni dinliyorum. Komutunu söyle."
                 if (::tts.isInitialized) tts.speak("Buradayım. Komutunu söyle.", TextToSpeech.QUEUE_FLUSH, null, "vexora-ready")
@@ -241,6 +245,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             addAction(VexoraWakeService.ACTION_COMMAND)
             addAction(VexoraWakeService.ACTION_READY)
             addAction(VexoraWakeService.ACTION_ERROR)
+            addAction(VexoraWakeService.ACTION_LISTENING)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
     }
