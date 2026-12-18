@@ -28,6 +28,7 @@ class VexoraWakeService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var running = false
+    private var armed = false
     private var waitingForResponse = false
     private var restartPending = false
     private var retryDelayMs = 700L
@@ -142,8 +143,25 @@ class VexoraWakeService : Service() {
             val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull().orEmpty().trim()
             if (isStopPhrase(words)) {
-                sendCommand(words)
+                sendCommand("VEXORA dur")
                 stopSession()
+                return
+            }
+            if (!armed) {
+                if (containsWakePhrase(words)) {
+                    armed = true
+                    val command = removeWakePhrase(words)
+                    if (command.isBlank()) {
+                        sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
+                        scheduleRestart(450L)
+                    } else {
+                        waitingForResponse = true
+                        sendCommand(command)
+                        handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
+                    }
+                } else {
+                    scheduleRestart(350L)
+                }
                 return
             }
             if (words.isNotBlank()) {
@@ -200,6 +218,24 @@ class VexoraWakeService : Service() {
         }, delayMs)
     }
 
+    private fun containsWakePhrase(value: String): Boolean {
+        val normalized = normalize(value)
+        return Regex("\\b(vexora|veksora)\\b").containsMatchIn(normalized)
+    }
+
+    private fun removeWakePhrase(value: String): String {
+        return value.replaceFirst(
+            Regex("(?i)^\\s*(hey\\s+)?(vexora|veksora)\\b\\s*[,;:]?\\s*"),
+            ""
+        ).trim()
+    }
+
+    private fun normalize(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace("ı", "i")
+            .trim()
+
     private fun isStopPhrase(value: String): Boolean {
         val normalized = Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
             .replace("\\p{Mn}+".toRegex(), "")
@@ -241,7 +277,7 @@ class VexoraWakeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"
+        const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"\n        const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
         const val EXTRA_TEXT = "recognized_text"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
         const val ACTION_PAUSE = "ai.vexora.assistant.PAUSE_VOICE"
