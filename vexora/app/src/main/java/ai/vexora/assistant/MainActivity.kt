@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.view.KeyEvent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -264,6 +265,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         (value * resources.displayMetrics.density).toInt()
 
     private var pendingOwnerCommand: String? = null
+    private var pendingWhatsAppDraft: Pair<String, String>? = null
 
     private fun authenticateOwnerForCommand(command: String) {
         pendingOwnerCommand = command
@@ -424,6 +426,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 status.text = "VEXORA etkin. Başlamak için VEXORA diye seslen."
             } else {
                 respond("VEXORA'yı kullanmak için mikrofon izni vermelisin.")
+            }
+        }
+        if (requestCode == 22) {
+            val pending = pendingWhatsAppDraft
+            pendingWhatsAppDraft = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && pending != null) {
+                openWhatsAppContactDraft(pending.first, pending.second) { respond(it) }
+            } else {
+                respond("Rehber izni verilmedi. WhatsApp paylaşım ekranında kişiyi kendin seçebilirsin.")
             }
         }
         if (requestCode == 21) {
@@ -924,20 +935,89 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             onComplete("WhatsApp taslağı için kişi ve mesaj bilgisi eksik.")
             return
         }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, message)
-            setPackage("com.whatsapp")
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingWhatsAppDraft = contact to message
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 22)
+            onComplete("Kişiyi rehberinde bulabilmem için Rehber izni gerekiyor. İzin verdiğinde WhatsApp sohbet bağlantısını açacağım; mesajı göndermeden önce sen kontrol edeceksin.")
+            return
         }
+        openWhatsAppContactDraft(contact, message, onComplete)
+    }
+
+    private fun openWhatsAppContactDraft(contact: String, message: String, onComplete: (String) -> Unit) {
+        data class ContactMatch(val name: String, val number: String)
+        val matches = mutableListOf<ContactMatch>()
         try {
-            if (intent.resolveActivity(packageManager) == null) {
-                onComplete("WhatsApp bulunamadı. Mesaj metnini VEXORA'dan kopyalayabilirsin.")
+            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val cursor = contentResolver.query(uri, projection, null, null, null)
+            cursor?.use {
+                val nameIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (it.moveToNext()) {
+                    val name = it.getString(nameIndex).orEmpty()
+                    val number = it.getString(numberIndex).orEmpty()
+                    if (name.isNotBlank() && number.isNotBlank() &&
+                        (norm(name) == norm(contact) || norm(name).contains(norm(contact)))) {
+                        if (matches.none { m -> m.number == number }) matches.add(ContactMatch(name, number))
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            onComplete("Rehber izni verilmedi. WhatsApp'ta kişiyi kendin seçebilirsin.")
+            return
+        } catch (_: Exception) {
+            onComplete("Rehberde kişi aranırken hata oluştu. WhatsApp'ta kişiyi kendin seçebilirsin.")
+            return
+        }
+        if (matches.isEmpty()) {
+            onComplete("$contact adlı kişiyi rehberinde bulamadım. WhatsApp'ta kişiyi kendin seçebilirsin.")
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, message)
+                setPackage("com.whatsapp")
+            }
+            runCatching { startActivity(Intent.createChooser(share, "WhatsApp'ta kişiyi seç")) }
+            return
+        }
+        fun open(match: ContactMatch) {
+            val digits = match.number.filter { it.isDigit() }
+            val international = when {
+                digits.startsWith("00") -> digits.drop(2)
+                digits.startsWith("90") -> digits
+                digits.startsWith("0") && digits.length >= 11 -> "9" + digits
+                digits.length == 10 -> "90$digits"
+                else -> digits
+            }
+            if (international.length < 10) {
+                onComplete("\${match.name} kişisinin telefon numarası WhatsApp için uygun görünmüyor.")
                 return
             }
-            startActivity(Intent.createChooser(intent, "$contact kişisine göndermek için WhatsApp sohbetini seç"))
-            onComplete("Mesaj metnini WhatsApp paylaşım ekranına aktardım. Doğru kişiyi sen seçip mesajı kendin gönder. VEXORA gönderimi otomatik yapmaz.")
-        } catch (_: Exception) {
-            onComplete("WhatsApp paylaşımı açılamadı. Mesaj taslağı: $message")
+            val link = Uri.parse("https://wa.me/$international?text=\${Uri.encode(message)}")
+            val intent = Intent(Intent.ACTION_VIEW, link).apply {
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                if (intent.resolveActivity(packageManager) == null) {
+                    startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else startActivity(intent)
+                onComplete("\${match.name} için WhatsApp sohbetini ve mesaj taslağını açtım. Göndermeden önce alıcıyı ve metni kontrol edip Gönder'e sen bas.")
+            } catch (_: Exception) {
+                onComplete("WhatsApp sohbeti açılamadı. Mesaj taslağı: $message")
+            }
+        }
+        if (matches.size == 1) {
+            open(matches.first())
+        } else {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("$contact için birden fazla kişi bulundu")
+                .setItems(matches.map { "\${it.name} • \${it.number}" }.toTypedArray()) { _, which -> open(matches[which]) }
+                .setNegativeButton("İptal", null)
+                .show()
         }
     }
 
