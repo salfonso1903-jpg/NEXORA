@@ -1,6 +1,9 @@
 package ai.vexora.assistant
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.os.Build
 import android.app.Activity
 import android.content.Intent
@@ -30,6 +33,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var paused = false
     private var continuousMode = false
     private val listenHandler = Handler(Looper.getMainLooper())
+    private val voiceReceiver = object : BroadcastReceiver() { override fun onReceive(context: Context?, intent: Intent?) { val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty(); if (spoken.isNotBlank()) { heard.text = spoken; execute(spoken) } } }
     private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,8 +66,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(heard)
         mic = Button(this).apply {
-            text = "🎙  SÜREKLİ DİNLEMEYİ BAŞLAT"; textSize = 16f
-            setOnClickListener { continuousMode = true; paused = false; listen() }
+            text = "VEXORA ETKİNLEŞTİR"; textSize = 16f
+            setOnClickListener { val si = Intent(this@MainActivity, VexoraWakeService::class.java); if (Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si); status.text = "VEXORA aktif." }
         }
         root.addView(mic, LinearLayout.LayoutParams(-1, 58))
         root.addView(Button(this).apply {
@@ -85,6 +89,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 22, 0, 0)
         })
         setContentView(root)
+        val vf = IntentFilter(VexoraWakeService.ACTION_COMMAND)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
     }
