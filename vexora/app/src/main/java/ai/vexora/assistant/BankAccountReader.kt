@@ -15,7 +15,7 @@ data class BankAccountCandidate(
  */
 object BankAccountReader {
     private val amountRegex = Regex("""(?<![\w])(?:₺\s*)?([0-9]{1,3}(?:[. ][0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+(?:,[0-9]{1,2})?)(?:\s*(TL|TRY|₺))?(?![\w])""", RegexOption.IGNORE_CASE)
-    private val availableMarkers = listOf("kullanilabilir bakiye", "kullanilabilir", "cekilebilir bakiye", "harcanabilir bakiye")
+    private val availableMarkers = listOf("kullanilabilir bakiye", "cekilebilir bakiye", "harcanabilir bakiye")
 
     fun parseAmount(raw: String): Double? {
         val cleaned = raw.trim().replace("₺", "").replace("TL", "", ignoreCase = true).replace(" ", "")
