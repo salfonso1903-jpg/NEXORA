@@ -114,6 +114,29 @@ class VexoraAccessibilityService : AccessibilityService() {
         return false
     }
 
+    fun clickExactText(target: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val needle = normalizeLabel(target)
+        if (needle.isBlank()) return false
+        val exact = mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                .map(::normalizeLabel)
+            if (labels.any { it == needle }) exact.add(node)
+            for (i in 0 until node.childCount) visit(node.getChild(i))
+        }
+        visit(root)
+        if (exact.size != 1) return false
+        var candidate: AccessibilityNodeInfo? = exact.first()
+        while (candidate != null) {
+            if (candidate.isClickable && candidate.isEnabled)
+                return candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            candidate = candidate.parent
+        }
+        return false
+    }
+
     /**
      * Clicks only when the requested label has one unambiguous exact match,
      * or exactly one partial match. This avoids tapping the wrong person
