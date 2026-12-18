@@ -197,7 +197,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun askAi(userText: String) {
         if (!aiClient.isConfigured()) {
-            respond("Bu özellik için Yapay zekâ bağlantısı bölümünden güvenli API ayarı yapmalısın.")
+            respond("Yapay zekâ sohbeti için Yapay zekâ bağlantısı bölümüne servis anahtarı eklemelisin.")
             return
         }
         status.text = "Yapay zekâ düşünüyor…"
@@ -206,47 +206,68 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         aiClient.complete(userText, history, memories) { rawResponse ->
             val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
             val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
-            val action = parsed?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
-            val value = parsed?.optString("value", "") ?: ""
-            val actionFeedback = executeAiAction(action, value)
-            val finalReply = if (actionFeedback.isNullOrBlank()) reply else "$reply $actionFeedback"
             val updated = JSONArray(history.toString())
             updated.put(JSONObject().put("role", "user").put("content", userText))
             updated.put(JSONObject().put("role", "assistant").put("content", reply))
             while (updated.length() > 12) updated.remove(0)
             prefs.edit().putString("ai_history", updated.toString()).apply()
-            respond(finalReply)
+
+            val steps = parsed?.optJSONArray("steps")
+            if (steps != null && steps.length() > 0) {
+                val safeSteps = (0 until minOf(4, steps.length())).mapNotNull { index ->
+                    steps.optJSONObject(index)?.let {
+                        it.optString("action", "none").lowercase(Locale.ROOT) to it.optString("value", "")
+                    }
+                }
+                executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
+                    respond(if (feedback.isBlank()) reply else "$reply $feedback")
+                }
+            } else {
+                val action = parsed?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
+                val value = parsed?.optString("value", "") ?: ""
+                val feedback = executeAiAction(action, value).orEmpty()
+                respond(if (feedback.isBlank()) reply else "$reply $feedback")
+            }
         }
+    }
+
+    private fun executeAiSteps(
+        steps: List<Pair<String, String>>,
+        index: Int,
+        feedback: MutableList<String>,
+        onComplete: (String) -> Unit
+    ) {
+        if (index >= steps.size) {
+            onComplete(feedback.joinToString(" "))
+            return
+        }
+        val (action, value) = steps[index]
+        executeAiAction(action, value)?.takeIf { it.isNotBlank() }?.let { feedback.add(it) }
+        if (index == steps.lastIndex) onComplete(feedback.joinToString(" "))
+        else listenHandler.postDelayed({ executeAiSteps(steps, index + 1, feedback, onComplete) }, 850L)
     }
 
     private fun executeAiAction(action: String, value: String): String? {
         val accessibility = VexoraAccessibilityService.instance
         return when (action) {
             "none", "" -> null
-            "open_app" -> if (launchApp(value)) null else "Uygulamayı bulamadım."
-            "back" -> if (accessibility?.back() == true) null else "Geri komutunu uygulayamadım."
-            "home" -> if (accessibility?.home() == true) null else "Ana ekrana dönemedim."
-            "scroll_up" -> if (accessibility?.scrollUp() == true) null else "Yukarı kaydıramadım."
-            "scroll_down" -> if (accessibility?.scrollDown() == true) null else "Aşağı kaydıramadım."
-            "volume_up" -> { adjustMediaVolume(1); null }
-            "volume_down" -> { adjustMediaVolume(-1); null }
-            "media_play" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); null }
-            "media_pause" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); null }
-            "media_next" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); null }
-            "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); null }
+            "open_app" -> if (launchApp(value, announce = false)) "$value uygulamasını açtım." else "Uygulamayı bulamadım."
+            "back" -> if (accessibility?.back() == true) "Geri gittim." else "Geri komutunu uygulayamadım."
+            "home" -> if (accessibility?.home() == true) "Ana ekrana döndüm." else "Ana ekrana dönemedim."
+            "scroll_up" -> if (accessibility?.scrollUp() == true) "Yukarı kaydırdım." else "Yukarı kaydıramadım."
+            "scroll_down" -> if (accessibility?.scrollDown() == true) "Aşağı kaydırdım." else "Aşağı kaydıramadım."
+            "volume_up" -> adjustMediaVolume(1, announce = false)
+            "volume_down" -> adjustMediaVolume(-1, announce = false)
+            "media_play" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); "Oynatma komutunu gönderdim." }
+            "media_pause" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); "Duraklatma komutunu gönderdim." }
+            "media_next" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); "Sonraki parçaya geçtim." }
+            "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçtim." }
             "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
                 ?: "Ekrandaki metni okuyamadım."
-            "tap_text" -> if (accessibility?.clickText(value) == true) null else "İstenen öğeyi ekranda bulamadım."
-            "type_text" -> if (accessibility?.typeText(value) == true) null else "Metni yazmak için önce bir alan seç."
-            "dial" -> {
-                val number = value.filter { it.isDigit() || it == '+' }
-                if (number.isBlank()) "Aranacak numara belirtilmedi."
-                else {
-                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
-                    "Arama ekranını açtım; aramayı sen onaylayabilirsin."
-                }
-            }
-            "set_alarm" -> { setAlarm("alarm kur $value"); null }
+            "tap_text" -> if (accessibility?.clickText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda bulamadım."
+            "type_text" -> if (accessibility?.typeText(value) == true) "Metni yazdım." else "Metni yazmak için önce bir alan seç."
+            "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
+            "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             else -> null
         }
     }
@@ -464,14 +485,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun adjustMediaVolume(direction: Int) {
+    private fun adjustMediaVolume(direction: Int, announce: Boolean = true): String {
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
         val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val target = (current + direction).coerceIn(0, maximum)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
         val percent = if (maximum == 0) 0 else (target * 100 / maximum)
-        respond("Medya sesini yüzde $percent yaptım.")
+        val message = "Medya sesini yüzde $percent yaptım."
+        if (announce) respond(message)
+        return message
     }
 
     private fun sendMediaKey(keyCode: Int) {
@@ -481,7 +504,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
-    private fun launchApp(query: String): Boolean {
+    private fun launchApp(query: String, announce: Boolean = true): Boolean {
         if (query.isBlank()) return false
         val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == query }
@@ -492,7 +515,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) } ?: return false
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
-        respond(packageManager.getApplicationLabel(match).toString() + " uygulamasını açıyorum.")
+        if (announce) respond(packageManager.getApplicationLabel(match).toString() + " uygulamasını açıyorum.")
         return true
     }
 
@@ -509,26 +532,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun setAlarm(raw: String) {
+    private fun setAlarm(raw: String, announce: Boolean = true): String? {
         val time = Regex("(\\d{1,2})[:.](\\d{2})").find(raw)
-        if (time == null) { respond("Alarm saatini 07:30 gibi söyle."); return }
-        val hour = time.groupValues[1].toIntOrNull() ?: return
-        val minute = time.groupValues[2].toIntOrNull() ?: return
-        if (hour !in 0..23 || minute !in 0..59) { respond("Geçerli bir saat söylemelisin."); return }
+        if (time == null) {
+            val message = "Alarm saatini 07:30 gibi söyle."
+            if (announce) respond(message)
+            return message
+        }
+        val hour = time.groupValues[1].toIntOrNull() ?: return "Alarm saatini anlayamadım."
+        val minute = time.groupValues[2].toIntOrNull() ?: return "Alarm dakikasını anlayamadım."
+        if (hour !in 0..23 || minute !in 0..59) {
+            val message = "Geçerli bir saat söylemelisin."
+            if (announce) respond(message)
+            return message
+        }
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour); putExtra(AlarmClock.EXTRA_MINUTES, minute)
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
         }
-        if (intent.resolveActivity(packageManager) != null) {
+        val message = if (intent.resolveActivity(packageManager) != null) {
             startActivity(intent)
-            respond("$hour:$minute alarmını ayarlamak için saat uygulamasını açtım.")
-        } else respond("Bu cihazda alarm uygulaması bulunamadı.")
+            "$hour:$minute alarmını ayarlamak için saat uygulamasını açtım."
+        } else "Bu cihazda alarm uygulaması bulunamadı."
+        if (announce) respond(message)
+        return message
     }
 
-    private fun dial(number: String) {
-        if (number.isBlank()) { respond("Aranacak telefon numarasını söyle."); return }
+    private fun dial(number: String, announce: Boolean = true): String? {
+        if (number.isBlank()) {
+            val message = "Aranacak telefon numarasını söyle."
+            if (announce) respond(message)
+            return message
+        }
         startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
-        respond("Arama ekranını açtım. Aramayı sen onaylayabilirsin.")
+        val message = "Arama ekranını açtım. Aramayı sen onaylayabilirsin."
+        if (announce) respond(message)
+        return message
     }
 
     private fun respond(message: String) {
