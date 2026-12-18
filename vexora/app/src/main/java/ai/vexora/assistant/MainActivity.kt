@@ -1234,18 +1234,12 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             cmd.startsWith("alarm kur ") || cmd.startsWith("saat ") -> setAlarm(raw)
             cmd.startsWith("ara ") || cmd.startsWith("telefon et ") || cmd.startsWith("numarayi ara ") ->
                 dial(raw.substringAfter(' ').filter { it.isDigit() || it == '+' })
-            cmd.startsWith("ac ") || cmd.endsWith(" ac") || cmd.endsWith(" uygulamasini ac") ||
-                cmd.endsWith(" uygulamayi ac") || cmd.endsWith(" uygulamasini") -> {
-                val appName = cleanAppQuery(cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac")
-                    .removeSuffix(" uygulamayi ac").removeSuffix(" ac"))
-                if (!launchApp(appName)) respond("$appName uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
-            }
-            cmd.endsWith(" gir") || cmd.endsWith(" uygulamasina gir") || cmd.endsWith(" uygulamaya gir") -> {
-                val appName = cleanAppQuery(cmd.removeSuffix(" uygulamasina gir")
-                    .removeSuffix(" uygulamaya gir").removeSuffix(" gir"))
-                if (appName.isBlank() || !launchApp(appName)) {
-                    respond("$appName uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
-                }
+            cmd.contains("instagram") && (cmd.contains("reels") || cmd.contains("reel") || cmd.contains("kisa video")) -> openInstagramReels()
+            cmd.startsWith("ac ") || cmd.endsWith(" ac") || cmd.contains(" uygulamasini ac") ||
+                cmd.contains(" uygulamayi ac") || cmd.endsWith(" uygulamasini") ||
+                cmd.endsWith(" gir") || cmd.contains(" uygulamasina gir") || cmd.contains(" uygulamaya gir") -> {
+                val appName = cleanAppQuery(cmd)
+                if (appName.isBlank() || !launchApp(appName)) respond("${appName.ifBlank { "İstediğin" }} uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
             }
             else -> if (!launchApp(cmd)) askAi(raw)
         }
@@ -1272,19 +1266,45 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun cleanAppQuery(query: String): String {
         var value = norm(query)
-            .replace(Regex("""^(lutfen|bir de|bana|vexora|hey vexora)\\s+"""), "")
-            .replace(Regex("""\\s+(uygulamasini|uygulamayi|uygulamasina|uygulamaya|uygulamasinda|uygulamasini ac|uygulamayi ac|ac|gir|giris yap)$"""), "")
-            .trim()
-        value = value.replace(Regex("""['’](?:yi|yu|ya|ye|ni|nu|na|ne|a|e|i|u|da|de|ta|te)$"""), "")
-        value = value.replace(Regex("""\\s+"""), " ").trim()
-        return when (value) {
-            "whatsapp", "whats app", "vatsap", "watsap", "what sapp" -> "whatsapp"
-            "instagram", "insta", "insta gram" -> "instagram"
-            "youtube", "you tube" -> "youtube"
-            "facebook", "face book" -> "facebook"
-            "tiktok", "tik tok" -> "tiktok"
-            "chrome", "google chrome" -> "chrome"
-            else -> value
+            .replace(Regex("""^(hey\s+)?(lutfen\s+|bir de\s+|bana\s+|vexora\s+)*"""), "")
+            .replace(Regex("""\b(uygulamasini|uygulamayi|uygulamasina|uygulamaya|uygulama|uygulamasinda|ac|baslat|calistir|gir|giris yap|git|gec|hemen|simdi)\b"""), " ")
+            .replace(Regex("""['’]"""), "")
+            .replace(Regex("""\s+"""), " ").trim()
+        val aliases = listOf(
+            "whatsapp" to listOf("whatsapp", "whats app", "vatsap", "watsap", "what sapp"),
+            "instagram" to listOf("instagram", "insta", "insta gram"),
+            "youtube" to listOf("youtube", "you tube"),
+            "facebook" to listOf("facebook", "face book"),
+            "tiktok" to listOf("tiktok", "tik tok"),
+            "chrome" to listOf("chrome", "google chrome")
+        )
+        for ((canonical, variants) in aliases) {
+            if (value.split(" ").any { token ->
+                variants.any { variant -> token == variant || stripTurkishSuffix(token) == variant }
+            }) return canonical
+        }
+        return value
+    }
+
+    private fun stripTurkishSuffix(word: String): String {
+        val suffixes = listOf("sini", "sını", "sunu", "sünü", "ini", "ını", "unu", "ünü",
+            "sına", "sine", "suna", "süne", "ına", "ine", "una", "üne",
+            "dan", "den", "tan", "ten", "nin", "nın", "nun", "nün",
+            "lari", "leri", "lar", "ler", "yi", "yı", "yu", "yü", "ya", "ye", "a", "e", "i", "ı", "u", "ü")
+        for (suffix in suffixes) {
+            if (word.endsWith(suffix) && word.length - suffix.length >= 4) return word.removeSuffix(suffix)
+        }
+        return word
+    }
+
+    private fun openInstagramReels() {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/reels/"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            respond("Instagram Reels bağlantısını açtım. Reels sayfası uygulama sürümüne göre değişebilir.")
+        } catch (_: Exception) {
+            respond("Instagram Reels açılamadı. Instagram'ın yüklü ve güncel olduğundan emin ol.")
         }
     }
 
