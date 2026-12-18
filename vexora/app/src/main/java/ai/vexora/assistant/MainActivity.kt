@@ -120,8 +120,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { enrollOwnerVoice() }
         }, LinearLayout.LayoutParams(-1, 54))
         root.addView(Button(this).apply {
-            text = "Banka hesabı bul / en uygun bakiyeyi öner"
-            setOnClickListener { showBankAccountSourcePicker() }
+            text = "Banka hesabı analizi • nasıl kullanılır?"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Banka hesaplarını karşılaştır")
+                    .setMessage("Önce banka uygulamasını aç. VEXORA sesli dinleme açıkken bankanın hesap/bakiye ekranında şu komutu söyle: ‘VEXORA, 1.250 TL için uygun hesabı bul.’ VEXORA yalnızca ekranda açıkça yazan kullanılabilir TL bakiyelerini karşılaştırır; ekran metni cihazdan çıkmaz. Hesabı bankada sen seçersin.")
+                    .setPositiveButton("Tamam", null)
+                    .show()
+            }
         }, LinearLayout.LayoutParams(-1, 54))
         root.addView(Button(this).apply {
             text = "VEXORA ayarları"
@@ -226,6 +232,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addAction(VexoraWakeService.ACTION_ERROR)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
+    }
+
+    private fun tryHandleBankAccountRequest(raw: String): Boolean {
+        val command = norm(raw)
+        val intentPhrases = listOf(
+            "banka hesaplarini karsilastir", "banka hesabi bul",
+            "uygun hesabi bul", "hangi hesabimdan gondereyim",
+            "en uygun banka hesabini bul"
+        )
+        if (intentPhrases.none { command.contains(it) }) return false
+        val service = VexoraAccessibilityService.instance
+        val activePackage = service?.activePackageName().orEmpty()
+        if (service == null || activePackage.isBlank() || !isRecognizedFinancialApp(activePackage)) {
+            respond("Önce banka uygulamasını açıp hesap bakiyesi ekranına gel. Sonra aynı komutu söyle.")
+            return true
+        }
+        val amountMatch = Regex("""([0-9][0-9. ]*(?:,[0-9]{1,2})?)\s*(?:tl|lira)?""")
+            .findAll(command).lastOrNull()
+        val requested = amountMatch?.groupValues?.getOrNull(1)?.let { BankAccountReader.parseAmount(it) }
+        if (requested == null || requested <= 0.0) {
+            respond("Karşılaştıracağım tutarı da söyle. Örnek: VEXORA, 1.250 TL için uygun hesabı bul.")
+            return true
+        }
+        val accounts = BankAccountReader.readCandidates(service.readVisibleLines())
+            .filter { it.currency == "TRY" && it.availableBalance >= requested }
+            .sortedBy { it.availableBalance }
+        if (accounts.isEmpty()) {
+            respond("Bu ekranda gönderilecek tutarı karşılayan, açıkça etiketlenmiş kullanılabilir TL bakiyesi bulamadım. Yanlış hesap önermemek için durdum.")
+            return true
+        }
+        val best = accounts.first()
+        val message = "En uygun görünen hesap: ${best.accountName}. Kullanılabilir bakiye ${BankAccountReader.formatTry(best.availableBalance)} TL. İstenen tutar ${BankAccountReader.formatTry(requested)} TL. Banka uygulamasında hesabı kendin seç ve transfer ayrıntılarını kontrol et."
+        respond(message)
+        return true
     }
 
     private fun showBankAccountSourcePicker() {
@@ -1216,6 +1256,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (tryHandleWhatsAppVoiceCommand(raw)) return
+        if (tryHandleBankAccountRequest(raw)) return
         if (prefs.getBoolean("shadow_mode", false)) {
             askAi(raw)
             return
