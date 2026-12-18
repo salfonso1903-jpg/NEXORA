@@ -119,6 +119,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { openAiChat() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
+            text = if (prefs.getBoolean("share_screen_context", false))
+                "Ekran metni paylaşımı: AÇIK"
+            else "Ekran metni paylaşımı: KAPALI"
+            setOnClickListener {
+                if (prefs.getBoolean("share_screen_context", false)) {
+                    prefs.edit().putBoolean("share_screen_context", false).apply()
+                    text = "Ekran metni paylaşımı: KAPALI"
+                    respond("Ekran metni yapay zekâ servisine gönderilmeyecek.")
+                } else {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Ekran metni paylaşım izni")
+                        .setMessage("Açarsan, açık uygulamanın erişilebilir metinleri komutlarını anlaması için ayarladığın yapay zekâ servisine gönderilebilir. Özel sohbetler ve kişisel bilgiler içerebilir. Tanınan bankacılık/ödeme uygulamalarında ekran metni paylaşımı otomatik olarak engellenir; yine de tanınmayan finans uygulamalarında bu koruma garanti değildir. İstemiyorsan kapalı bırak.")
+                        .setPositiveButton("İzin ver") { _, _ ->
+                            prefs.edit().putBoolean("share_screen_context", true).apply()
+                            text = "Ekran metni paylaşımı: AÇIK"
+                            respond("Ekran metni paylaşımı açıldı. İstediğin zaman bu düğmeden kapatabilirsin.")
+                        }
+                        .setNegativeButton("Vazgeç", null)
+                        .show()
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
             text = if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu: AÇIK" else "Gölge Modu: KAPALI"
             setOnClickListener {
                 val enabled = !prefs.getBoolean("shadow_mode", false)
@@ -291,7 +314,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Gerçek Önsezi için önce yapay zekâ bağlantısını kurmalısın.")
             return
         }
-        val visible = VexoraAccessibilityService.instance?.readVisibleText().orEmpty().take(1800)
+        val accessibility = VexoraAccessibilityService.instance
+        val activePackage = accessibility?.activePackageName().orEmpty()
+        val visible = if (prefs.getBoolean("share_screen_context", false) &&
+            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
+            accessibility?.readVisibleText().orEmpty().take(1800)
+        } else "Ekran metni paylaşımı kapalı veya finans uygulamasında; yalnızca sohbet geçmişini kullan."
         val recent = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
         val prompt = "GERÇEK ÖNSEZİ ANALİZİ: Yalnızca aşağıdaki açıkça sağlanan bağlamı değerlendir. " +
             "Kullanıcıya şu anda yararlı olabilecek tek bir sonraki adımı öner; eylemi kendiliğinden gerçekleştirme. " +
@@ -325,7 +353,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val plan = steps.mapIndexed { index, step -> (index + 1).toString() + ". " + describeAiStep(step) }
             .joinToString("\n")
         android.app.AlertDialog.Builder(this)
-            .setTitle("Gölge Modu • işlem provası")
+            .setTitle(if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu • işlem provası" else "İşlem öncesi onay")
             .setMessage(reply + "\n\nPlan:\n" + plan + "\n\nHenüz hiçbir işlem yapılmadı. Onaylıyor musun?")
             .setPositiveButton("Onayla ve uygula") { _, _ ->
                 executeAiSteps(steps, 0, mutableListOf()) { feedback ->
@@ -349,7 +377,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val memories = if (asksAboutMemory)
             (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
         else emptyList()
-        aiClient.complete(userText, history, memories) { rawResponse ->
+        val accessibility = VexoraAccessibilityService.instance
+        val activePackage = accessibility?.activePackageName().orEmpty()
+        val screenContext = if (prefs.getBoolean("share_screen_context", false) &&
+            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
+            accessibility?.readVisibleText()?.take(1800).orEmpty()
+        } else ""
+        val contextualRequest = if (screenContext.isNotBlank()) {
+            "KULLANICI KOMUTU: $userText\n\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı ekran metni paylaşımını açtı):\n$screenContext\n\nYalnızca bu görünür bağlama dayan; ekranda olmayan düğme veya kişi uydurma."
+        } else userText
+        aiClient.complete(contextualRequest, history, memories) { rawResponse ->
             val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
             val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
             val updated = JSONArray(history.toString())
@@ -372,7 +409,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (safeSteps.isEmpty()) {
                 respond(reply)
-            } else if (prefs.getBoolean("shadow_mode", false)) {
+            } else if (prefs.getBoolean("shadow_mode", false) ||
+                safeSteps.any { requiresExternalActionConfirmation(it) }) {
                 showShadowPlan(reply, safeSteps)
             } else {
                 executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
@@ -380,6 +418,51 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+    private fun requiresExternalActionConfirmation(step: Pair<String, String>): Boolean {
+        if (step.first != "tap_text") return false
+        val target = norm(step.second)
+        val highImpactLabels = listOf(
+            "gonder", "send", "paylas", "share", "yayinla", "publish", "post",
+            "sil", "delete", "remove", "onayla", "confirm", "odeme yap", "ode",
+            "pay", "satin al", "buy", "transferi tamamla",
+            "takip et", "follow", "begeni", "like", "yorum yap", "comment",
+            "engelle", "block", "repost", "retweet"
+        )
+        return highImpactLabels.any { target.contains(norm(it)) }
+    }
+
+    private fun isBankFinalActionLabel(value: String): Boolean {
+        val target = norm(value)
+        val finalLabels = listOf(
+            "gonder", "send", "para gonder", "send money",
+            "islemi onayla", "onayla ve gonder", "transferi tamamla",
+            "havale islemini tamamla", "eft islemini tamamla",
+            "odemeyi onayla", "confirm transfer", "confirm payment",
+            "submit transfer", "pay now", "islemi bitir"
+        )
+        return finalLabels.any { target == norm(it) }
+    }
+
+    private fun isRecognizedFinancialApp(packageName: String): Boolean {
+        val label = runCatching {
+            packageManager.getApplicationLabel(
+                packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
+            ).toString()
+        }.getOrDefault("")
+        val identity = norm("$packageName $label")
+        val markers = listOf(
+            "bank", "banka", "ziraat", "isbank", "is bank", "garanti", "akbank",
+            "yapikredi", "yapi kredi", "vakif", "halkbank", "qnb", "denizbank",
+            "kuveyt", "albaraka", "enpara", "papara", "ininal", "paycell", "tosla",
+            "finans", "mobilbank", "cepmatik", "wallet", "odeme", "payment",
+            "teb", "hsbc", "sekerbank", "fibabanka", "odeabank", "aktifbank",
+            "burgan", "alternatifbank", "anadolubank", "turkishbank",
+            "com.turkiye", "com.akbank", "com.garanti", "com.ykb", "com.ziraat",
+            "com.teb", "com.hsbc", "com.ing"
+        )
+        return markers.any { identity.contains(norm(it)) }
     }
 
     private fun executeAiSteps(
@@ -562,8 +645,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); "Önceki parçaya geçtim." }
             "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
                 ?: "Ekrandaki metni okuyamadım."
-            "tap_text" -> if (accessibility?.clickText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda bulamadım."
-            "type_text" -> if (accessibility?.typeText(value) == true) "Metni yazdım." else "Metni yazmak için önce bir alan seç."
+            "tap_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty()) &&
+                isBankFinalActionLabel(value)) {
+                "Mobil bankacılıkta para gönderme veya ödeme son onayını VEXORA yapmaz. Son adımı bankanın ekranında sen tamamlamalısın."
+            } else if (accessibility?.clickUniqueText(value) == true) "$value öğesine dokundum." else "İstenen öğeyi ekranda tek ve güvenli olarak bulamadım."
+            "type_text" -> if (isRecognizedFinancialApp(accessibility?.activePackageName().orEmpty())) {
+                "Güvenlik için VEXORA mobil bankacılık ekranlarına metin yazmıyor. Tutar ve alıcı bilgilerini bankanın uygulamasına kendin gir."
+            } else if (accessibility?.typeIntoUnambiguousField(value) == true) "Metni yazdım." else "Metni yazmak için tek ve açık bir alan bulunamadı."
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             else -> null
