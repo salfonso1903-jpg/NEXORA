@@ -67,7 +67,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(heard)
         mic = Button(this).apply {
             text = "VEXORA ETKİNLEŞTİR"; textSize = 16f
-            setOnClickListener { val si = Intent(this@MainActivity, VexoraWakeService::class.java); if (Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si); status.text = "VEXORA aktif." }
+            setOnClickListener {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
+                } else {
+                    val si = Intent(this@MainActivity, VexoraWakeService::class.java)
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si)
+                    status.text = "VEXORA aktif. Durdurmak için VEXORA dur de."
+                }
+            }
         }
         root.addView(mic, LinearLayout.LayoutParams(-1, 58))
         root.addView(Button(this).apply {
@@ -199,6 +207,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             paused = true
             continuousMode = false
             listenHandler.removeCallbacksAndMessages(null)
+            stopService(Intent(this, VexoraWakeService::class.java))
             recognizer?.cancel()
             tts.stop()
             status.text = "Durdurdum. Yeniden başlatmak için sürekli dinlemeyi başlat."
@@ -338,6 +347,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         continuousMode = false
         listenHandler.removeCallbacksAndMessages(null)
+        try { unregisterReceiver(voiceReceiver) } catch (_: Exception) {}
         recognizer?.destroy()
         if (::tts.isInitialized) tts.shutdown()
         super.onDestroy()
