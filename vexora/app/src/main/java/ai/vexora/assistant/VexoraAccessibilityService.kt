@@ -92,9 +92,8 @@ class VexoraAccessibilityService : AccessibilityService() {
         val root = currentRoot() ?: return "Aktif ekranda yazı alanı bulamadım."
         if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarına otomatik metin yazmıyorum."
         if (text.isBlank()) return "Yazılacak metni söyle."
-        val editable = nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isFocused }
-            ?: nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled }
-            ?: return "Yazı alanı bulamadım. Önce metin kutusuna dokun."
+        val editable = nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isFocused && it.isEnabled }
+            ?: return "Etkin yazı alanı bulamadım. Önce yazmak istediğin kutuya dokun."
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
@@ -116,8 +115,8 @@ class VexoraAccessibilityService : AccessibilityService() {
         root.getBoundsInScreen(bounds)
         if (bounds.width() <= 0 || bounds.height() <= 0) return "Ekran kaydırma alanı bulunamadı."
         val x = bounds.centerX().toFloat()
-        val fromY = if (forward) bounds.bottom * 0.78f else bounds.top + bounds.height() * 0.25f
-        val toY = if (forward) bounds.top + bounds.height() * 0.25f else bounds.bottom * 0.78f
+        val fromY = if (forward) bounds.top + bounds.height() * 0.78f else bounds.top + bounds.height() * 0.25f
+        val toY = if (forward) bounds.top + bounds.height() * 0.25f else bounds.top + bounds.height() * 0.78f
         val path = Path().apply { moveTo(x, fromY); lineTo(x, toY) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 380))
@@ -132,11 +131,10 @@ class VexoraAccessibilityService : AccessibilityService() {
         if (isFinancialScreen(root)) return "Güvenlik için banka ve ödeme ekranlarının içeriğini okumuyorum."
         val lines = nodes(root).asSequence()
             .filter { it.isVisibleToUser }
-            .map { normalized(it.text).ifBlank { normalized(it.contentDescription) } }
+            .map { it.text?.toString()?.trim().orEmpty().ifBlank { it.contentDescription?.toString()?.trim().orEmpty() } }
             .filter { it.length > 1 }
             .distinct()
             .take(60)
-            .toList()
         return if (lines.isEmpty()) "Ekranda okunabilir metin bulamadım."
         else "Ekranda gördüklerim: " + lines.joinToString(". ").take(2500)
     }
