@@ -4,13 +4,17 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
-import android.speech.*
-import android.accessibilityservice.AccessibilityService
-import android.speech.tts.TextToSpeech
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.speech.*
+import android.speech.tts.TextToSpeech
 import android.view.Gravity
-import android.widget.*
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.Normalizer
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -18,99 +22,181 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private lateinit var status: TextView
     private lateinit var heard: TextView
+    private lateinit var mic: Button
+    private val tr = Locale("tr", "TR")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
-        val box = LinearLayout(this).apply {
-            orientation = 1; gravity = Gravity.CENTER; setPadding(32, 48, 32, 48)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28, 36, 28, 36)
             setBackgroundColor(0xFF071426.toInt())
         }
-        box.addView(TextView(this).apply {
-            text = "VEXORA"; textSize = 34f; gravity = Gravity.CENTER; setTextColor(0xFF58D7FF.toInt())
+        root.addView(TextView(this).apply {
+            text = "VEXORA"; textSize = 36f; gravity = Gravity.CENTER
+            setTextColor(0xFF58D7FF.toInt())
+        })
+        root.addView(TextView(this).apply {
+            text = "Sesli telefon asistanın"; textSize = 16f; gravity = Gravity.CENTER
+            setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
-            text = "Sesli asistan hazır"; textSize = 18f; gravity = Gravity.CENTER
-            setTextColor(-1); setPadding(0, 24, 0, 16)
+            text = "Hazır. Komut vermek için mikrofona dokun."; textSize = 18f
+            gravity = Gravity.CENTER; setTextColor(-1); setPadding(0, 12, 0, 16)
         }
-        box.addView(status)
+        root.addView(status)
         heard = TextView(this).apply {
-            text = "Komutunu söylemek için mikrofona dokun."; textSize = 16f
-            gravity = Gravity.CENTER; setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 12, 0, 24)
+            text = "Son komut burada görünecek."; textSize = 15f
+            gravity = Gravity.CENTER; setTextColor(0xFFB8C9DC.toInt()); setPadding(0, 8, 0, 24)
         }
-        box.addView(heard)
-        box.addView(Button(this).apply { text = "🎙 Konuş"; setOnClickListener { listen() } })
-        box.addView(Button(this).apply {
+        root.addView(heard)
+        mic = Button(this).apply {
+            text = "🎙  KONUŞ"; textSize = 18f
+            setOnClickListener { listen() }
+        }
+        root.addView(mic, LinearLayout.LayoutParams(-1, 58))
+        root.addView(Button(this).apply {
             text = "Telefon kontrol iznini aç"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }, LinearLayout.LayoutParams(-1, 52))
+        root.addView(TextView(this).apply {
+            text = "Örnek: WhatsApp aç • geri git • aşağı kaydır • ekranı oku • 07:30'a alarm kur"
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF8196AE.toInt())
+            setPadding(0, 22, 0, 0)
         })
-        setContentView(box)
+        setContentView(root)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
     }
 
     private fun listen() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            status.text = "Bu cihazda konuşma tanıma yok."; return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { respond("Bu cihazda konuşma tanıma hizmeti bulunamadı."); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10); return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { status.text = "Dinliyorum…" }
+            override fun onReadyForSpeech(params: Bundle?) { status.text = "Dinliyorum…" }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(v: Float) {}
-            override fun onBufferReceived(b: ByteArray?) {}
-            override fun onEndOfSpeech() { status.text = "Komut işleniyor…" }
-            override fun onError(e: Int) { status.text = "Ses anlaşılamadı. Tekrar dene." }
-            override fun onResults(b: Bundle?) {
-                val s = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                heard.text = s; command(s)
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { status.text = "Komutunu anlıyorum…" }
+            override fun onError(error: Int) { status.text = "Ses algılanamadı. Tekrar deneyebilirsin."; mic.isEnabled = true }
+            override fun onResults(results: Bundle?) {
+                mic.isEnabled = true
+                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                heard.text = "“$spoken”"
+                execute(spoken)
             }
-            override fun onPartialResults(b: Bundle?) {}
-            override fun onEvent(t: Int, b: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+        mic.isEnabled = false
         recognizer?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         })
     }
 
-    private fun command(raw: String) {
-        val s = raw.lowercase(Locale("tr", "TR"))
+    private fun norm(value: String): String =
+        Normalizer.normalize(value.lowercase(tr), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "").replace("ı", "i").trim()
+
+    private fun execute(raw: String) {
+        val cmd = norm(raw)
+        val service = VexoraAccessibilityService.instance
         when {
-            "youtube" in s -> open("com.google.android.youtube")
-            "instagram" in s -> open("com.instagram.android")
-            "whatsapp" in s -> open("com.whatsapp")
-            "geri" in s -> {
-                VexoraAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                say("Geri gidiyorum.")
+            cmd in listOf("geri", "geri git", "geri don", "onceki sayfa") ->
+                respond(if (service?.back() == true) "Geri gidiyorum." else "Geri komutunu uygulayamadım.")
+            cmd in listOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") ->
+                respond(if (service?.home() == true) "Ana ekrana dönüyorum." else "Ana ekran komutu uygulanamadı.")
+            cmd.contains("son uygulamalar") || cmd == "uygulama degistir" ->
+                respond(if (service?.recents() == true) "Son uygulamaları açıyorum." else "Bu işlem yapılamadı.")
+            cmd.contains("bildirimleri ac") || cmd.contains("bildirim paneli") ->
+                respond(if (service?.notifications() == true) "Bildirim panelini açıyorum." else "Bildirim paneli açılamadı.")
+            cmd.contains("hizli ayarlari ac") || cmd.contains("hizli ayarlar") ->
+                respond(if (service?.quickSettings() == true) "Hızlı ayarları açıyorum." else "Hızlı ayarlar açılamadı.")
+            cmd.contains("asagi kaydir") || cmd == "kaydir asagi" ->
+                respond(if (service?.scrollDown() == true) "Aşağı kaydırıyorum." else "Kaydırma yapılamadı. Erişilebilirlik iznini kontrol et.")
+            cmd.contains("yukari kaydir") || cmd == "kaydir yukari" || cmd == "kaydir" ->
+                respond(if (service?.scrollUp() == true) "Yukarı kaydırıyorum." else "Kaydırma yapılamadı. Erişilebilirlik iznini kontrol et.")
+            cmd.startsWith("ekrani oku") || cmd == "ne yaziyor" || cmd == "sayfayi oku" -> {
+                val visible = service?.readVisibleText().orEmpty()
+                respond(if (visible.isBlank()) "Ekrandaki yazıları okuyamadım. Erişilebilirlik iznini kontrol et." else visible.take(1200))
             }
-            "ana ekran" in s || "ana sayfa" in s -> {
-                VexoraAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                say("Ana ekrana dönüyorum.")
+            cmd.startsWith("tikla ") || cmd.startsWith("bas ") || cmd.startsWith("sec ") || cmd.startsWith("ekrandaki ") -> {
+                val target = cmd.substringAfter(' ').removePrefix("yazisina ").removeSuffix(" yazisina tikla").trim()
+                respond(if (service?.clickText(target) == true) "$target öğesine dokunuyorum." else "$target yazısını ekranda bulamadım.")
             }
-            "aşağı kaydır" in s -> say(if (VexoraAccessibilityService.instance?.swipeDown() == true) "Aşağı kaydırıyorum." else "Telefon kontrol iznini açmalısın.")
-            "kaydır" in s || "geç" in s -> say(if (VexoraAccessibilityService.instance?.swipeUp() == true) "Kaydırıyorum." else "Telefon kontrol iznini açmalısın.")
-            s.startsWith("tıkla ") || s.startsWith("bas ") || s.startsWith("seç ") -> {
-                val target = s.substringAfter(' ').trim()
-                val ok = VexoraAccessibilityService.instance?.clickText(target) == true
-                say(if (ok) "$target seçiliyor." else "$target yazısını bulamadım. Erişilebilirlik iznini kontrol et.")
+            cmd.startsWith("yaz ") || cmd.startsWith("metin yaz ") -> {
+                val value = raw.substringAfter(' ').trim().removePrefix("metin ")
+                respond(if (service?.typeText(value) == true) "Metni yazdım." else "Metin yazılamadı. Önce yazı alanını seç.")
             }
-            else -> say("Bu komutu henüz tanımıyorum. YouTube, Instagram, WhatsApp, geri, ana ekran, kaydır veya tıkla komutlarını dene.")
+            cmd.startsWith("alarm kur ") || cmd.startsWith("saat ") -> setAlarm(raw)
+            cmd.startsWith("ara ") || cmd.startsWith("telefon et ") || cmd.startsWith("numarayi ara ") ->
+                dial(raw.substringAfter(' ').filter { it.isDigit() || it == '+' })
+            cmd.startsWith("ac ") || cmd.endsWith(" ac") || cmd.endsWith(" uygulamasini ac") -> {
+                val appName = cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac").removeSuffix(" ac").trim()
+                if (!launchApp(appName)) respond("$appName uygulamasını bulamadım.")
+            }
+            else -> if (!launchApp(cmd))
+                respond("Komutu tam anlayamadım. Uygulama adı aç, geri git, aşağı kaydır, ekranı oku veya alarm kur diyebilirsin.")
         }
     }
 
-    private fun open(pkg: String) {
-        val intent = packageManager.getLaunchIntentForPackage(pkg)
-        if (intent != null) { startActivity(intent); say("Uygulamayı açıyorum.") }
-        else say("Bu uygulama bulunamadı veya açılamadı.")
+    private fun launchApp(query: String): Boolean {
+        if (query.isBlank()) return false
+        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == query }
+            ?: apps.firstOrNull {
+                val label = norm(packageManager.getApplicationLabel(it).toString())
+                label.contains(query) && query.length > 2
+            }
+        val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) } ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        respond(packageManager.getApplicationLabel(match).toString() + " uygulamasını açıyorum.")
+        return true
     }
 
-    private fun say(s: String) {
-        status.text = s
-        if (::tts.isInitialized) tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "reply")
+    private fun setAlarm(raw: String) {
+        val time = Regex("(\\d{1,2})[:.](\\d{2})").find(raw)
+        if (time == null) { respond("Alarm saatini 07:30 gibi söyle."); return }
+        val hour = time.groupValues[1].toIntOrNull() ?: return
+        val minute = time.groupValues[2].toIntOrNull() ?: return
+        if (hour !in 0..23 || minute !in 0..59) { respond("Geçerli bir saat söylemelisin."); return }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour); putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+        }
+        if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+        else respond("Bu cihazda alarm uygulaması bulunamadı.")
     }
-    override fun onInit(code: Int) { if (code == TextToSpeech.SUCCESS) tts.language = Locale("tr", "TR") }
+
+    private fun dial(number: String) {
+        if (number.isBlank()) { respond("Aranacak telefon numarasını söyle."); return }
+        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+        respond("Arama ekranını açtım. Aramayı sen onaylayabilirsin.")
+    }
+
+    private fun respond(message: String) {
+        status.text = message
+        if (::tts.isInitialized) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
+    }
+
+    override fun onInit(statusCode: Int) {
+        if (statusCode == TextToSpeech.SUCCESS) {
+            val result = tts.setLanguage(tr)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED)
+                status.text = "Türkçe ses paketi cihazda yüklü olmayabilir."
+        }
+    }
+
     override fun onDestroy() {
         recognizer?.destroy()
         if (::tts.isInitialized) tts.shutdown()
