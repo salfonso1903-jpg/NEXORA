@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.app.Activity
 import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
 import androidx.core.content.ContextCompat
 import android.media.AudioManager
 import android.view.KeyEvent
@@ -35,7 +36,7 @@ import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MainActivity : Activity(), TextToSpeech.OnInitListener {
+class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private lateinit var tts: TextToSpeech
     private lateinit var status: TextView
@@ -61,7 +62,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
             if (spoken.isNotBlank()) {
                 heard.text = spoken
-                if (intent.getBooleanExtra(VexoraWakeService.EXTRA_OWNER_VERIFIED, false)) {
+                if (intent?.getBooleanExtra(VexoraWakeService.EXTRA_OWNER_VERIFIED, false) == true) {
                     execute(spoken)
                 } else {
                     authenticateOwnerForCommand(spoken)
