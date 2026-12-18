@@ -265,6 +265,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun enrollOwnerVoice() {
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    startOwnerVoiceEnrollment()
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    status.text = "Sahip doğrulanamadı; ses profili değiştirilmedi."
+                }
+            })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Ses profilini güvenli şekilde kaydet")
+            .setSubtitle("Ses profili yalnızca telefon sahibi doğrulandıktan sonra değiştirilebilir.")
+            .setDeviceCredentialAllowed(true)
+            .build()
+        try { prompt.authenticate(info) }
+        catch (_: Exception) { status.text = "Telefon kilidi veya biyometrik doğrulama ayarlı değil. Önce telefon kilidini kur." }
+    }
+
+    private fun startOwnerVoiceEnrollment() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
             respond("Önce mikrofon iznini vermelisin.")
