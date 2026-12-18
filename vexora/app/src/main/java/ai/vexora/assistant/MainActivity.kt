@@ -527,6 +527,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Duraklatıldım. VEXORA devam et diyebilirsin.")
             return
         }
+        if (cmd in listOf("golge modu ac", "golge modunu ac")) {
+            prefs.edit().putBoolean("shadow_mode", true).apply()
+            respond("Gölge Modu açıldı. Komutlarını önce prova edip onayına sunacağım.")
+            return
+        }
+        if (cmd in listOf("golge modu kapat", "golge modunu kapat")) {
+            prefs.edit().putBoolean("shadow_mode", false).apply()
+            respond("Gölge Modu kapatıldı.")
+            return
+        }
+        if (prefs.getBoolean("shadow_mode", false)) {
+            askAi(raw)
+            return
+        }
         val commandText = raw.trim().replace(Regex("(?i)^(hey\\s+)?vexora\\s+"), "")
         when {
             cmd.startsWith("hatirla ") || cmd.startsWith("bunu hatirla ") ||
