@@ -22,7 +22,6 @@ import java.util.concurrent.Executors
 class VexoraAiClient(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("vexora_private", Context.MODE_PRIVATE)
-    private val executor = Executors.newSingleThreadExecutor()
 
     fun isConfigured(): Boolean = !readApiKey().isNullOrBlank()
 
@@ -103,7 +102,7 @@ class VexoraAiClient(context: Context) {
         open_app için value uygulama adı; tap_text için ekrandaki tam metin; type_text için yazılacak metin;
         dial için telefon numarası (yalnızca arama ekranı açılır); set_alarm için HH:MM; diğerlerinde value boş.
         Para gönderme, mesaj gönderme, satın alma, silme, yayınlama veya hesap ayarını değiştirme.
-        Telefonu kontrol ettiğini, arama yaptığını veya alarm kurduğunu eylem geri bildirimi olmadan iddia etme.
+        Sohbet metinlerinin bu uygulamada seçilmiş olan API sağlayıcısına gönderildiğini varsay; özel bilgileri gereksiz yere tekrarlama.\n        Telefonu kontrol ettiğini, arama yaptığını veya alarm kurduğunu eylem geri bildirimi olmadan iddia etme.
         Kısa yanıt ver; emin olmadığın bilgi uydurma. Android izin sınırlarına uy.
         Kullanıcının cihazında tuttuğu notlar (yalnızca kullanıcı sorarsa kullan):
         ${memories.take(50).joinToString("\n") { "- " + it }}
@@ -150,5 +149,5 @@ class VexoraAiClient(context: Context) {
         return generator.generateKey()
     }
 
-    companion object { private const val KEY_ALIAS = "vexora_ai_api_key_v1" }
+    companion object {\n        private const val KEY_ALIAS = "vexora_ai_api_key_v1"\n        private val executor = Executors.newSingleThreadExecutor()\n    }
 }
