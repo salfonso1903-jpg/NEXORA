@@ -552,7 +552,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "gonder", "send", "paylas", "share", "yayinla", "publish", "post",
             "sil", "delete", "remove", "onayla", "confirm", "odeme yap", "ode",
             "pay", "satin al", "buy", "transferi tamamla",
-            "takip et", "follow", "begeni", "like", "yorum yap", "comment",
+            "takip et", "follow", "takibi birak", "unfollow", "begen", "begeni", "like", "yorum yap", "comment",
             "engelle", "block", "repost", "retweet"
         )
         return highImpactLabels.any { target.contains(norm(it)) }
