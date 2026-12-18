@@ -115,6 +115,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showAiSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
+            text = "Yapay zekâ sohbeti"
+            setOnClickListener { openAiChat() }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
+            text = if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu: AÇIK" else "Gölge Modu: KAPALI"
+            setOnClickListener {
+                val enabled = !prefs.getBoolean("shadow_mode", false)
+                prefs.edit().putBoolean("shadow_mode", enabled).apply()
+                text = if (enabled) "Gölge Modu: AÇIK" else "Gölge Modu: KAPALI"
+                respond(if (enabled) "Gölge Modu açıldı. Yapay zekâ işlemleri onayına sunulacak." else "Gölge Modu kapatıldı.")
+            }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
+            text = "Gerçek Önsezi: analiz et"
+            setOnClickListener { runForesight() }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
             text = "VEXORA için izinleri ayarla"
             textSize = 16f
             setOnClickListener { requestVexoraPermissions() }
@@ -218,6 +235,93 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    private fun openAiChat() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 8)
+        }
+        val transcript = TextView(this).apply {
+            text = "VEXORA sohbeti\n" + prefs.getString("ai_history", "[]").orEmpty()
+            textSize = 14f
+            setTextColor(0xFF102030.toInt())
+            setPadding(0, 8, 0, 12)
+        }
+        val input = EditText(this).apply {
+            hint = "VEXORA'ya bir şey sor..."
+            minLines = 2
+            maxLines = 4
+        }
+        val send = Button(this).apply { text = "Gönder" }
+        layout.addView(transcript)
+        layout.addView(input)
+        layout.addView(send)
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("VEXORA yapay zekâ sohbeti")
+            .setView(layout)
+            .setNegativeButton("Kapat", null)
+            .create()
+        send.setOnClickListener {
+            val question = input.text.toString().trim()
+            if (question.isBlank()) return@setOnClickListener
+            if (!aiClient.isConfigured()) {
+                transcript.text = transcript.text.toString() + "\n\nAPI bağlantısı kurulmamış. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresi, model ve API anahtarı gir."
+                return@setOnClickListener
+            }
+            input.setText("")
+            send.isEnabled = false
+            transcript.text = transcript.text.toString() + "\n\nSen: " + question + "\nVEXORA: Yanıt hazırlanıyor..."
+            val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
+            aiClient.complete(question, history, emptyList()) { raw ->
+                val parsed = runCatching { JSONObject(raw) }.getOrNull()
+                val answer = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: raw
+                val updated = JSONArray(history.toString())
+                updated.put(JSONObject().put("role", "user").put("content", question))
+                updated.put(JSONObject().put("role", "assistant").put("content", answer))
+                while (updated.length() > 12) updated.remove(0)
+                prefs.edit().putString("ai_history", updated.toString()).apply()
+                transcript.text = transcript.text.toString().replace("VEXORA: Yanıt hazırlanıyor...", "VEXORA: " + answer)
+                send.isEnabled = true
+            }
+        }
+        dialog.show()
+    }
+
+    private fun runForesight() {
+        if (!aiClient.isConfigured()) {
+            respond("Gerçek Önsezi için önce yapay zekâ bağlantısını kurmalısın.")
+            return
+        }
+        val visible = VexoraAccessibilityService.instance?.readVisibleText().orEmpty().take(1800)
+        val recent = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
+        val prompt = "GERÇEK ÖNSEZİ ANALİZİ: Yalnızca aşağıdaki açıkça sağlanan bağlamı değerlendir. " +
+            "Kullanıcıya şu anda yararlı olabilecek tek bir sonraki adımı öner; eylemi kendiliğinden gerçekleştirme. " +
+            "Ekran metni: " + (visible.ifBlank { "Ekran metni için erişilebilirlik izni yok veya görünür metin alınamadı." }) +
+            ". Son görülen komut: " + heard.text.toString().take(300) +
+            ". Konuşma geçmişi: " + recent.toString().take(2500) +
+            ". Kesin olmayan çıkarımları olasılık olarak belirt; gizli izleme yaptığını iddia etme."
+        status.text = "Önsezi bağlamı değerlendiriyor..."
+        aiClient.complete(prompt, JSONArray(), emptyList()) { raw ->
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            val suggestion = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: raw
+            respond("Önsezi önerisi: " + suggestion)
+        }
+    }
+
+    private fun showShadowPlan(reply: String, steps: List<Pair<String, String>>) {
+        val plan = steps.mapIndexed { index, step -> (index + 1).toString() + ". " + step.first + if (step.second.isBlank()) "" else ": " + step.second }
+            .joinToString("\n")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Gölge Modu • işlem provası")
+            .setMessage(reply + "\n\nPlan:\n" + plan + "\n\nHenüz hiçbir işlem yapılmadı. Onaylıyor musun?")
+            .setPositiveButton("Onayla ve uygula") { _, _ ->
+                executeAiSteps(steps, 0, mutableListOf()) { feedback ->
+                    respond(if (feedback.isBlank()) "Onayladığın işlem adımları tamamlandı." else feedback)
+                }
+            }
+            .setNegativeButton("İptal") { _, _ -> respond("Gölge Modu: İşlem iptal edildi; hiçbir adım uygulanmadı.") }
+            .show()
+    }
+
     private fun askAi(userText: String) {
         if (!aiClient.isConfigured()) {
             respond("Yapay zekâ sohbeti için Yapay zekâ bağlantısı bölümüne servis anahtarı eklemelisin.")
@@ -241,20 +345,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().putString("ai_history", updated.toString()).apply()
 
             val steps = parsed?.optJSONArray("steps")
-            if (steps != null && steps.length() > 0) {
-                val safeSteps = (0 until minOf(4, steps.length())).mapNotNull { index ->
+            val safeSteps = if (steps != null && steps.length() > 0) {
+                (0 until minOf(4, steps.length())).mapNotNull { index ->
                     steps.optJSONObject(index)?.let {
                         it.optString("action", "none").lowercase(Locale.ROOT) to it.optString("value", "")
                     }
-                }
-                executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
-                    respond(if (feedback.isBlank()) reply else "$reply $feedback")
-                }
+                }.filter { it.first != "none" }
             } else {
                 val action = parsed?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
                 val value = parsed?.optString("value", "") ?: ""
-                val feedback = executeAiAction(action, value).orEmpty()
-                respond(if (feedback.isBlank()) reply else "$reply $feedback")
+                if (action == "none") emptyList() else listOf(action to value)
+            }
+            if (safeSteps.isEmpty()) {
+                respond(reply)
+            } else if (prefs.getBoolean("shadow_mode", false)) {
+                showShadowPlan(reply, safeSteps)
+            } else {
+                executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
+                    respond(if (feedback.isBlank()) reply else "$reply $feedback")
+                }
             }
         }
     }
