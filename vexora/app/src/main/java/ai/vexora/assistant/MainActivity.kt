@@ -521,8 +521,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun isActionFailure(message: String): Boolean {
         val normalized = norm(message)
         val failureMarkers = listOf(
-            "bulamadim", "yapamadim", "uygulanamadi", "acilamadi",
+            "bulamadim", "bulunamadi", "yapamadim", "uygulanamadi", "acilamadi",
             "yazamadi", "metni yazmak icin", "izin etkin degil",
+            "guvenlik icin vexora mobil bankacilik ekranlarina metin yazmiyor",
             "tek ve guvenli olarak bulamadim", "son onayini vexora yapmaz"
         )
         return failureMarkers.any { normalized.contains(it) }
