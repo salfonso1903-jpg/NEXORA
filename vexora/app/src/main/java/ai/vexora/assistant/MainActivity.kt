@@ -1150,7 +1150,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun execute(raw: String) {
         val cmd = norm(raw).removePrefix("hey vexora ").removePrefix("vexora ")
-        if (cmd in listOf("dur", "sus", "sessiz ol", "konusma", "yeter", "islemi durdur", "iptal", "vazgec")) {
+        if (VexoraCommandRules.isStopCommand(cmd)) {
             paused = true
             continuousMode = false
             listenHandler.removeCallbacksAndMessages(null)
