@@ -880,7 +880,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         )
         val match = pattern.find(raw)
         if (match == null) {
-            val messageText = Regex("""(?:mesaj|şunu yaz|sunu yaz)\\s*[:,]?\\s*(.+)$""", RegexOption.IGNORE_CASE)
+            val messageText = Regex("""(?:mesaj|şunu yaz|sunu yaz)\s*[:,]?\s*(.+)$""", RegexOption.IGNORE_CASE)
                 .find(raw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             try {
                 if (messageText.isNotBlank()) {
