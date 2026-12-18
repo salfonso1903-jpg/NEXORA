@@ -94,6 +94,88 @@ class VexoraAccessibilityService : AccessibilityService() {
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    private fun normalizeLabel(value: String): String =
+        java.text.Normalizer.normalize(value.lowercase(Locale("tr", "TR")), java.text.Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "").replace("ı", "i").trim()
+
+    fun activePackageName(): String = rootInActiveWindow?.packageName?.toString().orEmpty()
+
+    fun isWhatsAppForeground(): Boolean =
+        activePackageName() in setOf("com.whatsapp", "com.whatsapp.w4b")
+
+    fun visibleTextContains(target: String): Boolean {
+        val needle = normalizeLabel(target)
+        if (needle.isBlank()) return false
+        return normalizeLabel(readVisibleText()).contains(needle)
+    }
+
+    fun clickAnyUniqueText(targets: List<String>): Boolean {
+        for (target in targets) if (clickUniqueText(target)) return true
+        return false
+    }
+
+    /**
+     * Clicks only when the requested label has one unambiguous exact match,
+     * or exactly one partial match. This avoids tapping the wrong person
+     * when WhatsApp shows duplicate or similarly named contacts.
+     */
+    fun clickUniqueText(target: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val needle = normalizeLabel(target)
+        if (needle.isBlank()) return false
+        val exact = mutableListOf<AccessibilityNodeInfo>()
+        val partial = mutableListOf<AccessibilityNodeInfo>()
+
+        fun visit(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                .map(::normalizeLabel).filter { it.isNotBlank() }
+            if (labels.any { it == needle }) exact.add(node)
+            else if (labels.any { it.contains(needle) }) partial.add(node)
+            for (i in 0 until node.childCount) visit(node.getChild(i))
+        }
+        visit(root)
+        val matches = when {
+            exact.size == 1 -> exact
+            exact.size > 1 -> return false
+            partial.size == 1 -> partial
+            else -> return false
+        }
+        var candidate: AccessibilityNodeInfo? = matches.first()
+        while (candidate != null) {
+            if (candidate.isClickable && candidate.isEnabled)
+                return candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            candidate = candidate.parent
+        }
+        return false
+    }
+
+    /**
+     * Sets text only when there is one editable field, or one currently focused
+     * editable field. This prevents writing into an arbitrary field on complex screens.
+     */
+    fun typeIntoUnambiguousField(value: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val editable = mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            if (node.isEditable && node.isEnabled) editable.add(node)
+            for (i in 0 until node.childCount) visit(node.getChild(i))
+        }
+        visit(root)
+        val focused = editable.filter { it.isFocused }
+        val field = when {
+            focused.size == 1 -> focused.first()
+            focused.size > 1 -> return false
+            editable.size == 1 -> editable.first()
+            else -> return false
+        }
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
     fun readVisibleText(): String {
         val root = rootInActiveWindow ?: return ""
         val lines = LinkedHashSet<String>()
