@@ -278,7 +278,8 @@ class VexoraWakeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"\n        const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
+        const val ACTION_COMMAND = "ai.vexora.assistant.VOICE_COMMAND"
+        const val ACTION_READY = "ai.vexora.assistant.VOICE_READY"
         const val EXTRA_TEXT = "recognized_text"
         const val ACTION_STOP = "ai.vexora.assistant.STOP_VOICE"
         const val ACTION_PAUSE = "ai.vexora.assistant.PAUSE_VOICE"
