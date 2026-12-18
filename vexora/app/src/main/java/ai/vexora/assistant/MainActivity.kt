@@ -314,7 +314,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Gerçek Önsezi için önce yapay zekâ bağlantısını kurmalısın.")
             return
         }
-        val visible = VexoraAccessibilityService.instance?.readVisibleText().orEmpty().take(1800)
+        val accessibility = VexoraAccessibilityService.instance
+        val activePackage = accessibility?.activePackageName().orEmpty()
+        val visible = if (prefs.getBoolean("share_screen_context", false) &&
+            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
+            accessibility?.readVisibleText().orEmpty().take(1800)
+        } else "Ekran metni paylaşımı kapalı veya finans uygulamasında; yalnızca sohbet geçmişini kullan."
         val recent = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
         val prompt = "GERÇEK ÖNSEZİ ANALİZİ: Yalnızca aşağıdaki açıkça sağlanan bağlamı değerlendir. " +
             "Kullanıcıya şu anda yararlı olabilecek tek bir sonraki adımı öner; eylemi kendiliğinden gerçekleştirme. " +
@@ -379,7 +384,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             accessibility?.readVisibleText()?.take(1800).orEmpty()
         } else ""
         val contextualRequest = if (screenContext.isNotBlank()) {
-            "KULLANICI KOMUTU: $userText\\n\\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı ekran metni paylaşımını açtı):\\n$screenContext\\n\\nYalnızca bu görünür bağlama dayan; ekranda olmayan düğme veya kişi uydurma."
+            "KULLANICI KOMUTU: $userText\n\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı ekran metni paylaşımını açtı):\n$screenContext\n\nYalnızca bu görünür bağlama dayan; ekranda olmayan düğme veya kişi uydurma."
         } else userText
         aiClient.complete(contextualRequest, history, memories) { rawResponse ->
             val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
