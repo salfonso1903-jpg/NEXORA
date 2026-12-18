@@ -1082,6 +1082,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             respond("Gölge Modu kapatıldı.")
             return
         }
+        if (tryHandleInstagramNavigation(raw)) return
         if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
         if (prefs.getBoolean("shadow_mode", false)) {
@@ -1215,15 +1216,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             cmd.startsWith("alarm kur ") || cmd.startsWith("saat ") -> setAlarm(raw)
             cmd.startsWith("ara ") || cmd.startsWith("telefon et ") || cmd.startsWith("numarayi ara ") ->
                 dial(raw.substringAfter(' ').filter { it.isDigit() || it == '+' })
-            cmd.startsWith("ac ") || cmd.endsWith(" ac") || cmd.endsWith(" uygulamasini ac") -> {
-                val appName = cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac").removeSuffix(" ac").trim()
-                if (!launchApp(appName)) respond("$appName uygulamasını bulamadım.")
+            cmd.startsWith("ac ") || cmd.endsWith(" ac") || cmd.endsWith(" uygulamasini ac") ||
+                cmd.endsWith(" uygulamayi ac") || cmd.endsWith(" uygulamasini") -> {
+                val appName = cleanAppQuery(cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac")
+                    .removeSuffix(" uygulamayi ac").removeSuffix(" ac"))
+                if (!launchApp(appName)) respond("$appName uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
             }
-            cmd.endsWith(" gir") || cmd.endsWith(" uygulamasina gir") -> {
-                val appName = cmd.removeSuffix(" uygulamasina gir")
-                    .removeSuffix(" gir")
-                    .replace(Regex("['’][ae]$"), "")
-                    .trim()
+            cmd.endsWith(" gir") || cmd.endsWith(" uygulamasina gir") || cmd.endsWith(" uygulamaya gir") -> {
+                val appName = cleanAppQuery(cmd.removeSuffix(" uygulamasina gir")
+                    .removeSuffix(" uygulamaya gir").removeSuffix(" gir"))
                 if (appName.isBlank() || !launchApp(appName)) {
                     respond("$appName uygulamasını bulamadım. Uygulamanın telefonda yüklü olduğundan emin ol.")
                 }
@@ -1251,20 +1252,81 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
+    private fun cleanAppQuery(query: String): String {
+        var value = norm(query)
+            .replace(Regex("""^(lutfen|bir de|bana|vexora|hey vexora)\\s+"""), "")
+            .replace(Regex("""\\s+(uygulamasini|uygulamayi|uygulamasina|uygulamaya|uygulamasinda|uygulamasini ac|uygulamayi ac|ac|gir|giris yap)$"""), "")
+            .trim()
+        value = value.replace(Regex("""['’](?:yi|yu|ya|ye|ni|nu|na|ne|a|e|i|u|da|de|ta|te)$"""), "")
+        value = value.replace(Regex("""\\s+"""), " ").trim()
+        return when (value) {
+            "whatsapp", "whats app", "vatsap", "watsap", "what sapp" -> "whatsapp"
+            "instagram", "insta", "insta gram" -> "instagram"
+            "youtube", "you tube" -> "youtube"
+            "facebook", "face book" -> "facebook"
+            "tiktok", "tik tok" -> "tiktok"
+            "chrome", "google chrome" -> "chrome"
+            else -> value
+        }
+    }
+
     private fun launchApp(query: String, announce: Boolean = true): Boolean {
-        val normalizedQuery = norm(query)
+        val normalizedQuery = cleanAppQuery(query)
         if (normalizedQuery.isBlank()) return false
+        val packageAliases = mapOf(
+            "whatsapp" to listOf("com.whatsapp", "com.whatsapp.w4b"),
+            "instagram" to listOf("com.instagram.android"),
+            "youtube" to listOf("com.google.android.youtube"),
+            "facebook" to listOf("com.facebook.katana"),
+            "messenger" to listOf("com.facebook.orca"),
+            "tiktok" to listOf("com.zhiliaoapp.musically"),
+            "telegram" to listOf("org.telegram.messenger"),
+            "chrome" to listOf("com.android.chrome")
+        )
+        val direct = packageAliases[normalizedQuery].orEmpty().firstNotNullOfOrNull { packageName ->
+            packageManager.getLaunchIntentForPackage(packageName)?.let { packageName to it }
+        }
         val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == normalizedQuery }
             ?: apps.firstOrNull {
                 val label = norm(packageManager.getApplicationLabel(it).toString())
                 label.contains(normalizedQuery) && normalizedQuery.length > 2
             }
-        val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) } ?: return false
+        val launch = direct?.second ?: match?.let { packageManager.getLaunchIntentForPackage(it.packageName) } ?: return false
+        val label = direct?.first?.let { packageName ->
+            runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString() }
+                .getOrDefault(normalizedQuery)
+        } ?: packageManager.getApplicationLabel(match!!).toString()
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
-        if (announce) respond(packageManager.getApplicationLabel(match).toString() + " uygulamasını açıyorum.")
+        if (announce) respond("$label uygulamasını açıyorum.")
         return true
+    }
+
+    private fun tryHandleInstagramNavigation(raw: String): Boolean {
+        val command = norm(raw)
+        val mentionsInstagram = command.contains("instagram") || command.contains("insta ")
+        val asksForReels = command.contains("reel") || command.contains("reels") ||
+            command.contains("kisa video") || command.contains("video akisi")
+        if (!mentionsInstagram || !asksForReels) return false
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/reels/")).apply {
+            setPackage("com.instagram.android")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            if (intent.resolveActivity(packageManager) != null) {
+                startActivity(intent)
+                respond("Instagram Reels bölümünü açmayı denedim.")
+            } else if (launchApp("instagram", announce = false)) {
+                respond("Instagram'ı açtım. Reels bölümüne geçmek için uygulamanın Reels simgesini kullan.")
+            } else respond("Instagram yüklü görünmüyor.")
+            true
+        } catch (_: Exception) {
+            if (launchApp("instagram", announce = false))
+                respond("Instagram'ı açtım. Reels bölümünü uygulama içinden seçebilirsin.")
+            else respond("Instagram açılamadı.")
+            true
+        }
     }
 
     private fun openYouTubeSearch(query: String) {
