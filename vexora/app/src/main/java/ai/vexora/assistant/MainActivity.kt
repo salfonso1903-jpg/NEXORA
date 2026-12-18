@@ -426,7 +426,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return true
         }
         var contact = match.groupValues[1].trim().trim(',', ':', ';', ' ')
-        contact = contact.replace(Regex("""['’]?(?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
+        contact = contact.replace(Regex("""['’](?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
         var message = match.groupValues[2].trim()
         message = message.replace(
             Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\s*[:,]?\s*""", RegexOption.IGNORE_CASE),
@@ -498,13 +498,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     return@postDelayed
                 }
                 listenHandler.postDelayed({
-                    if (!accessibility.clickUniqueText(contact)) {
+                    val selectedContact = listOf(
+                        contact,
+                        contact.replace(Regex("""(?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "")
+                    ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                        .firstOrNull { accessibility.clickUniqueText(it) }
+                    if (selectedContact == null) {
                         onComplete("“$contact” kişisini tek ve kesin sonuç olarak bulamadım. Benzer isimli kişiye yanlışlıkla mesaj gitmesin diye durdurdum.")
                         return@postDelayed
                     }
                     listenHandler.postDelayed({
-                        if (!accessibility.isWhatsAppForeground() || !accessibility.visibleTextContains(contact)) {
-                            onComplete("Açılan sohbetin $contact kişisine ait olduğunu doğrulayamadım. Mesaj yazmadım.")
+                        if (!accessibility.isWhatsAppForeground() || !accessibility.visibleTextContains(selectedContact)) {
+                            onComplete("Açılan sohbetin $selectedContact kişisine ait olduğunu doğrulayamadım. Mesaj yazmadım.")
                             return@postDelayed
                         }
                         if (!accessibility.typeIntoUnambiguousField(message)) {
@@ -513,18 +518,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                         listenHandler.postDelayed({
                             if (!accessibility.isWhatsAppForeground() ||
-                                !accessibility.visibleTextContains(contact) ||
+                                !accessibility.visibleTextContains(selectedContact) ||
                                 !accessibility.visibleTextContains(message)) {
                                 onComplete("Mesaj taslağını ve sohbeti doğrulayamadım. Gönderim yapılmadı.")
                                 return@postDelayed
                             }
                             android.app.AlertDialog.Builder(this)
                                 .setTitle("WhatsApp mesajını gönder?")
-                                .setMessage("Alıcı: $contact\n\nMesaj:\n$message\n\nVEXORA mesajı hazırladı. Gönderme işlemi yalnızca bu onaydan sonra yapılır.")
+                                .setMessage("Alıcı: $selectedContact\n\nMesaj:\n$message\n\nVEXORA mesajı hazırladı. Gönderme işlemi yalnızca bu onaydan sonra yapılır.")
                                 .setPositiveButton("Mesajı gönder") { _, _ ->
                                     val current = VexoraAccessibilityService.instance
                                     if (current == null || !current.isWhatsAppForeground() ||
-                                        !current.visibleTextContains(contact) || !current.visibleTextContains(message)) {
+                                        !current.visibleTextContains(selectedContact) || !current.visibleTextContains(message)) {
                                         onComplete("WhatsApp ekranı değiştiği için mesajı göndermedim.")
                                     } else if (current.clickAnyUniqueText(listOf("Gönder", "Send"))) {
                                         onComplete("WhatsApp'taki Gönder düğmesine bastım. Teslim durumunu WhatsApp konuşmasından kontrol et.")
