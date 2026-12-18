@@ -466,11 +466,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
             val step = action to value
             if (isFinancialTransferRequest(originalTask) &&
-                (action == "type_text" || (action == "tap_text" && isBankFinalActionLabel(value)))) {
+                (action == "type_text" || action == "tap_text")) {
                 finishAppAgentTask(
                     originalTask, history,
                     combineAgentFeedback(
-                        "Güvenlik nedeniyle VEXORA finansal transfer için alıcı/tutar bilgisi girmiyor veya son gönder/onay düğmesine basmıyor. Kaynak hesabı ve bakiyeyi bankanın ekranında sen doğrulamalı, son onayı kendin vermelisin.",
+                        "Güvenlik nedeniyle VEXORA para transferi akışında hesap seçmiyor, alıcı/tutar girmiyor veya düğmelere basmıyor. Hesap ve bakiyeyi bankanın ekranında kendin doğrula; kaynak hesabı ve alıcıyı kendin seç, transferin son onayını da kendin ver.",
                         completedActions
                     )
                 )
