@@ -199,7 +199,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (!primary) setStroke(dp(1), 0xFF315675.toInt())
                 }
                 val params = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     dp(if (primary) 58 else 54)
                 )
                 params.bottomMargin = dp(10)
@@ -210,9 +210,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isFillViewport = true
             clipToPadding = false
             setBackgroundColor(0xFF071426.toInt())
-            addView(root, ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT
+            addView(root, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
         setContentView(scroll)
