@@ -20,6 +20,8 @@ import android.speech.*
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
+import android.graphics.drawable.GradientDrawable
+import android.widget.ScrollView
 import android.widget.Button
 import android.widget.EditText
 import android.text.InputType
@@ -70,8 +72,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts.setPitch(prefs.getFloat("speech_pitch", 0.9f))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 36, 28, 36)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(28), dp(24), dp(24))
             setBackgroundColor(0xFF071426.toInt())
         }
         root.addView(TextView(this).apply {
@@ -168,7 +170,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF8196AE.toInt())
             setPadding(0, 22, 0, 0)
         })
-        setContentView(root)
+        // Give the entire menu room to scroll on short phones and apply a
+        // consistent high-contrast style instead of the device's clipped
+        // default platform button appearance.
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            if (child is Button) {
+                val primary = child === mic
+                child.isAllCaps = false
+                child.textSize = 15f
+                child.minHeight = dp(if (primary) 58 else 54)
+                child.setPadding(dp(16), dp(10), dp(16), dp(10))
+                child.setTextColor(if (primary) 0xFF061525.toInt() else 0xFFEAF7FF.toInt())
+                child.background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(if (primary) 0xFF58D7FF.toInt() else 0xFF17314D.toInt())
+                    if (!primary) setStroke(dp(1), 0xFF315675.toInt())
+                }
+                val params = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(if (primary) 58 else 54)
+                )
+                params.bottomMargin = dp(10)
+                child.layoutParams = params
+            }
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(0xFF071426.toInt())
+            addView(root, ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        setContentView(scroll)
         val vf = IntentFilter().apply {
             addAction(VexoraWakeService.ACTION_COMMAND)
             addAction(VexoraWakeService.ACTION_READY)
@@ -176,6 +212,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun requestVexoraPermissions() {
         val missing = mutableListOf<String>()
