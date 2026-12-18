@@ -144,6 +144,7 @@ class VexoraWakeService : Service() {
             while (running) {
                 if (waitingForResponse) {
                     if (recorder != null) {
+                        utteranceAudio.clear()
                         runCatching { recorder.stop() }
                         recorder.release()
                         recorder = null
