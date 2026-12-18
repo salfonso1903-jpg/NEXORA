@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
 import android.app.Activity
+import android.media.AudioManager
+import android.view.KeyEvent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -230,6 +232,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Duraklatıldım. VEXORA devam et diyebilirsin.")
             return
         }
+        val commandText = raw.trim().replace(Regex("(?i)^(hey\\s+)?vexora\\s+"), "")
+        when {
+            cmd.startsWith("hatirla ") || cmd.startsWith("bunu hatirla ") ||
+                cmd.startsWith("not al ") || cmd.startsWith("bunu kaydet ") -> {
+                val phrase = commandText.substringAfter(' ', "").trim()
+                    .removePrefix("hatırla ").removePrefix("not al ")
+                    .removePrefix("bunu hatırla ").removePrefix("bunu kaydet ").trim()
+                if (phrase.isBlank()) respond("Neyi hatırlamamı istediğini söyle.")
+                else {
+                    val saved = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toMutableSet()
+                    if (saved.size >= 100) saved.remove(saved.first())
+                    saved.add(phrase)
+                    prefs.edit().putStringSet("life_memory", saved).apply()
+                    respond("Bunu hafızama kaydettim.")
+                }
+                return
+            }
+            cmd in listOf("ne hatirliyorsun", "hatirladiklarim", "hafizam", "beni taniyor musun") -> {
+                val saved = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
+                respond(if (saved.isEmpty()) "Henüz kaydetmemi istediğin bir şey yok." else
+                    "Hafızamdakiler: " + saved.takeLast(20).joinToString(". "))
+                return
+            }
+            cmd.startsWith("unut ") || cmd.startsWith("bunu unut ") -> {
+                val needle = commandText.substringAfter(' ', "").trim()
+                    .removePrefix("unut ").removePrefix("bunu unut ").trim()
+                val saved = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toMutableSet()
+                val match = saved.firstOrNull { norm(it).contains(norm(needle)) }
+                if (match != null) {
+                    saved.remove(match)
+                    prefs.edit().putStringSet("life_memory", saved).apply()
+                    respond("Hafızamdaki ilgili kaydı sildim.")
+                } else respond("Böyle bir kayıt bulamadım.")
+                return
+            }
+            cmd.contains("sesi artir") || cmd.contains("sesi yukselt") ||
+                cmd.contains("telefonun sesini ac") || cmd == "ses ac" -> {
+                adjustMediaVolume(1); return
+            }
+            cmd.contains("sesi azalt") || cmd.contains("sesi dusur") ||
+                cmd.contains("telefonun sesini kis") || cmd == "ses kis" -> {
+                adjustMediaVolume(-1); return
+            }
+            cmd in listOf("sesi kapat", "sesi sustur", "sessize al") -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                respond("Medya sesini kapattım."); return
+            }
+            cmd in listOf("sesi ac", "sessizden cikar", "sesi geri ac") -> {
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+                respond("Medya sesini açtım."); return
+            }
+            cmd in listOf("muzigi durdur", "muzigi duraklat", "oynatmayi durdur") -> {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); respond("Müziği duraklatma komutunu gönderdim."); return
+            }
+            cmd in listOf("muzigi surdur", "muzigi devam ettir", "calmaya devam et", "oynat") -> {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); respond("Oynatma komutunu gönderdim."); return
+            }
+            cmd in listOf("sonraki sarki", "sonraki muzik", "ileri sar") -> {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); respond("Sonraki parçaya geçme komutunu gönderdim."); return
+            }
+            cmd in listOf("onceki sarki", "onceki muzik") -> {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); respond("Önceki parçaya geçme komutunu gönderdim."); return
+            }
+        }
         val service = VexoraAccessibilityService.instance
         when {
             cmd in listOf("dur", "vexora dur", "islemi durdur", "iptal", "vazgec", "vaz gec", "sus", "konusmayi kes") -> {
@@ -288,6 +356,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else -> if (!launchApp(cmd))
                 respond("Komutu tam anlayamadım. Uygulama adı aç, geri git, aşağı kaydır, ekranı oku veya alarm kur diyebilirsin.")
         }
+    }
+
+    private fun adjustMediaVolume(direction: Int) {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (current + direction).coerceIn(0, maximum)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+        val percent = if (maximum == 0) 0 else (target * 100 / maximum)
+        respond("Medya sesini yüzde $percent yaptım.")
+    }
+
+    private fun sendMediaKey(keyCode: Int) {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        val now = android.os.SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
     private fun launchApp(query: String): Boolean {
