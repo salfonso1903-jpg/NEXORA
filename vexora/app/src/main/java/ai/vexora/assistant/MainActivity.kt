@@ -278,18 +278,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showVexoraSettings() {
-        val options = arrayOf("Konuşma hızını azalt", "Konuşma hızını artır", "Ses tonunu kalınlaştır", "Ses tonunu incelt")
+        val options = arrayOf(
+            "Konuşma hızını azalt", "Konuşma hızını artır",
+            "Ses tonunu kalınlaştır", "Ses tonunu incelt", "Yüklü sesi seç"
+        )
         android.app.AlertDialog.Builder(this).setTitle("VEXORA ayarları").setItems(options) { _, which ->
-            val key = if (which < 2) "speech_rate" else "speech_pitch"
-            val defaultValue = if (key == "speech_rate") 1.0f else 0.9f
-            val delta = if (which % 2 == 0) -0.1f else 0.1f
-            val min = if (key == "speech_rate") 0.7f else 0.7f
-            val max = if (key == "speech_rate") 1.4f else 1.3f
-            val value = (prefs.getFloat(key, defaultValue) + delta).coerceIn(min, max)
-            prefs.edit().putFloat(key, value).apply()
-            if (key == "speech_rate") tts.setSpeechRate(value) else tts.setPitch(value)
-            respond("Ses ayarını değiştirdim.")
+            if (which == 4) {
+                showVoicePicker()
+            } else {
+                val key = if (which < 2) "speech_rate" else "speech_pitch"
+                val defaultValue = if (key == "speech_rate") 1.0f else 0.9f
+                val delta = if (which % 2 == 0) -0.1f else 0.1f
+                val min = 0.7f
+                val max = if (key == "speech_rate") 1.4f else 1.3f
+                val value = (prefs.getFloat(key, defaultValue) + delta).coerceIn(min, max)
+                prefs.edit().putFloat(key, value).apply()
+                if (key == "speech_rate") tts.setSpeechRate(value) else tts.setPitch(value)
+                respond("Ses ayarını değiştirdim.")
+            }
         }.show()
+    }
+
+    private fun showVoicePicker() {
+        val allVoices = tts.voices?.toList().orEmpty()
+        if (allVoices.isEmpty()) {
+            respond("Bu cihazda seçilebilir bir ses paketi bulunamadı.")
+            return
+        }
+        val turkish = allVoices.filter { it.locale.language.equals("tr", ignoreCase = true) }
+        val voices = if (turkish.isNotEmpty()) turkish else allVoices
+        val labels = voices.map { voice ->
+            val localeName = voice.locale.displayName
+            "${voice.name} • $localeName"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (turkish.isNotEmpty()) "Türkçe ses seç" else "Yüklü ses seç")
+            .setItems(labels) { _, index ->
+                val selected = voices[index]
+                tts.voice = selected
+                prefs.edit().putString("tts_voice_name", selected.name).apply()
+                respond("Sesimi değiştirdim.")
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     private fun listen() {
@@ -607,6 +638,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val result = tts.setLanguage(tr)
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED)
                 status.text = "Türkçe ses paketi cihazda yüklü olmayabilir."
+            val savedVoice = prefs.getString("tts_voice_name", null)
+            if (!savedVoice.isNullOrBlank()) {
+                tts.voices?.firstOrNull { it.name == savedVoice }?.let { tts.voice = it }
+            }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) { resumeVoiceRecognition() }
