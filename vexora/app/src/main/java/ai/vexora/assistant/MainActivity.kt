@@ -536,7 +536,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "baska hesaba para", "hesabimdan para", "odeme yap",
             "fatura ode", "kredi karti borcu ode", "kart borcu ode"
         )
-        return phrases.any { request.contains(norm(it)) }
+        val moneyContext = listOf("para", "hesap", "banka", "tl", "lira", "euro", "dolar")
+            .any { request.contains(it) }
+        val moneyAction = listOf("gonder", "yolla", "aktar", "transfer", "ode")
+            .any { request.contains(it) }
+        return phrases.any { request.contains(norm(it)) } || (moneyContext && moneyAction)
     }
 
     private fun isActionFailure(message: String): Boolean {
