@@ -106,7 +106,11 @@ class VexoraWakeService : Service() {
         var speakerExtractor: com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor? = null
         val utteranceAudio = mutableListOf<FloatArray>()
         try {
-            speakerExtractor = VoiceIdentityStore.createExtractor(assets)
+            // Speaker verification is optional; it must not block speech recognition.
+            // If the model is unavailable, commands use device authentication instead.
+            speakerExtractor = if (VoiceIdentityStore.isEnrolled(this)) {
+                runCatching { VoiceIdentityStore.createExtractor(assets) }.getOrNull()
+            } else null
             val modelDir = "turkish-asr"
             val config = OnlineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
@@ -190,9 +194,12 @@ class VexoraWakeService : Service() {
                     utteranceAudio.clear()
                     if (recognized.isNotBlank()) {
                         val embedding = speakerExtractor?.let {
-                            VoiceIdentityStore.computeEmbedding(it, audioForUtterance)
+                            runCatching {
+                                VoiceIdentityStore.computeEmbedding(it, audioForUtterance)
+                            }.getOrNull()
                         }
-                        val ownerVerified = embedding != null && VoiceIdentityStore.matches(this, embedding)
+                        val ownerVerified = embedding != null &&
+                            VoiceIdentityStore.matches(this, embedding)
                         handleRecognizedSpeech(recognized, ownerVerified)
                     }
                 }
