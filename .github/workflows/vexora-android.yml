@@ -43,8 +43,8 @@ jobs:
           test -s app/src/main/assets/turkish-asr/decoder.int8.onnx
           test -s app/src/main/assets/turkish-asr/joiner.int8.onnx
           test -s app/src/main/assets/turkish-asr/tokens.txt
-          curl --fail --location --retry 3 --retry-delay 2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx" -o app/src/main/assets/speaker-id.onnx
-          test -s app/src/main/assets/speaker-id.onnx
+          curl --fail --location --retry 3 --retry-delay 2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx" -o app/src/main/assets/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
+          test -s app/src/main/assets/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
       - name: Verify Sherpa dependency resolution
         working-directory: vexora
         run: gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
