@@ -112,14 +112,11 @@ class VexoraWakeService : Service() {
         var recognizer: OnlineRecognizer? = null
         var stream: OnlineStream? = null
         var recorder: AudioRecord? = null
-        var speakerExtractor: com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor? = null
-        val utteranceAudio = mutableListOf<FloatArray>()
         try {
-            // Speaker verification is optional; it must not block speech recognition.
-            // If the model is unavailable, commands use device authentication instead.
-            speakerExtractor = if (VoiceIdentityStore.isEnrolled(this)) {
-                runCatching { VoiceIdentityStore.createExtractor(assets) }.getOrNull()
-            } else null
+            // Do not load the speaker-embedding model in the live microphone loop.
+            // It added startup/CPU cost and false mismatches blocked normal commands.
+            // Sensitive financial actions are verified by Android device credentials
+            // in MainActivity, not by voice similarity.
             val modelDir = "turkish-asr"
             val config = OnlineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
@@ -157,7 +154,6 @@ class VexoraWakeService : Service() {
             while (running) {
                 if (waitingForResponse) {
                     if (recorder != null) {
-                        utteranceAudio.clear()
                         runCatching { recorder.stop() }
                         recorder.release()
                         recorder = null
@@ -189,7 +185,6 @@ class VexoraWakeService : Service() {
                 val count = recorder.read(pcm, 0, pcm.size)
                 if (count <= 0 || waitingForResponse || !running) continue
                 val samples = FloatArray(count) { pcm[it] / 32768.0f }
-                utteranceAudio.add(samples)
                 val currentStream = stream ?: continue
                 val currentRecognizer = recognizer ?: continue
                 currentStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
@@ -200,17 +195,8 @@ class VexoraWakeService : Service() {
                 if (currentRecognizer.isEndpoint(currentStream)) {
                     val recognized = currentRecognizer.getResult(currentStream).text.trim()
                     currentRecognizer.reset(currentStream)
-                    val audioForUtterance = utteranceAudio.toList()
-                    utteranceAudio.clear()
                     if (recognized.isNotBlank()) {
-                        val embedding = speakerExtractor?.let {
-                            runCatching {
-                                VoiceIdentityStore.computeEmbedding(it, audioForUtterance)
-                            }.getOrNull()
-                        }
-                        val ownerVerified = embedding != null &&
-                            VoiceIdentityStore.matches(this, embedding)
-                        handleRecognizedSpeech(recognized, ownerVerified)
+                        handleRecognizedSpeech(recognized, false)
                     }
                 }
             }
@@ -230,7 +216,6 @@ class VexoraWakeService : Service() {
             activeRecorder = null
             runCatching { stream?.release() }
             runCatching { recognizer?.release() }
-            runCatching { speakerExtractor?.release() }
         }
     }
 
