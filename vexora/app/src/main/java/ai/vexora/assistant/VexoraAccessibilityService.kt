@@ -1,0 +1,183 @@
+package ai.vexora.assistant
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * User-enabled bridge for ordinary UI navigation.
+ *
+ * It only acts after the user explicitly enables VEXORA in Android Accessibility settings.
+ * Protected/system-secure screens and recognized financial apps are deliberately excluded.
+ * Screen text is read locally and is never forwarded by this service.
+ */
+class VexoraAccessibilityService : AccessibilityService() {
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        active = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        if (active === this) active = null
+        super.onDestroy()
+    }
+
+    private fun currentRoot(): AccessibilityNodeInfo? = rootInActiveWindow
+
+    private fun nodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val result = ArrayList<AccessibilityNodeInfo>()
+        val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        while (pending.isNotEmpty() && result.size < 500) {
+            val node = pending.removeFirst()
+            result.add(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let { pending.add(it) }
+        }
+        return result
+    }
+
+    private fun normalized(value: CharSequence?): String =
+        Normalizer.normalize(value?.toString()?.lowercase(Locale("tr", "TR")).orEmpty(), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace("ı", "i")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun isFinancialScreen(root: AccessibilityNodeInfo?): Boolean {
+        val packageId = root?.packageName?.toString().orEmpty().lowercase(Locale.ROOT)
+        val markers = listOf(
+            "bank", "banka", "ziraat", "isbank", "isbankasi", "garanti", "akbank",
+            "yapikredi", "vakif", "halkbank", "qnb", "denizbank", "kuveyt", "albaraka",
+            "enpara", "papara", "ininal", "paycell", "tosla", "teb", "hsbc", "fibabanka",
+            "odeabank", "burgan", "wallet", "payment", "odeme"
+        )
+        return markers.any { packageId.contains(it) }
+    }
+
+    private fun clickText(query: String): String {
+        val root = currentRoot() ?: return "Aktif ekranı okuyamıyorum. Erişilebilirlik hizmetinin açık olduğundan emin ol."
+        if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarında otomatik dokunma kapalı."
+        if (query.isBlank()) return "Hangi düğmeye dokunmamı istediğini söyle."
+        val wanted = normalized(query)
+        val match = nodes(root).firstOrNull { node ->
+            node.isVisibleToUser && (
+                normalized(node.text) == wanted ||
+                normalized(node.contentDescription) == wanted ||
+                normalized(node.text).contains(wanted) ||
+                normalized(node.contentDescription).contains(wanted)
+            )
+        } ?: return "Ekranda '$query' öğesini bulamadım."
+        var target: AccessibilityNodeInfo? = match
+        while (target != null) {
+            if (target.isClickable && target.isEnabled) {
+                return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    "'$query' öğesine dokundum."
+                else "'$query' öğesine dokunma isteği reddedildi."
+            }
+            target = target.parent
+        }
+        return "'$query' bulundu ama dokunulabilir bir öğe değil."
+    }
+
+    private fun typeText(text: String): String {
+        val root = currentRoot() ?: return "Aktif ekranda yazı alanı bulamadım."
+        if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarına otomatik metin yazmıyorum."
+        if (text.isBlank()) return "Yazılacak metni söyle."
+        val editable = nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isFocused }
+            ?: nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled }
+            ?: return "Yazı alanı bulamadım. Önce metin kutusuna dokun."
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return if (editable.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            "Metni yazı alanına girdim. Göndermeden önce kontrol et."
+        else "Bu alana metin yazılamadı."
+    }
+
+    private fun scroll(direction: String): String {
+        val root = currentRoot() ?: return "Kaydırılacak ekran bulunamadı."
+        if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarında otomatik kaydırma kapalı."
+        val forward = direction == "down"
+        val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val scrollable = nodes(root).firstOrNull { it.isVisibleToUser && it.isScrollable }
+        if (scrollable != null && scrollable.performAction(action)) {
+            return if (forward) "Aşağı kaydırdım." else "Yukarı kaydırdım."
+        }
+        val bounds = android.graphics.Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return "Ekran kaydırma alanı bulunamadı."
+        val x = bounds.centerX().toFloat()
+        val fromY = if (forward) bounds.bottom * 0.78f else bounds.top + bounds.height() * 0.25f
+        val toY = if (forward) bounds.top + bounds.height() * 0.25f else bounds.bottom * 0.78f
+        val path = Path().apply { moveTo(x, fromY); lineTo(x, toY) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 380))
+            .build()
+        return if (dispatchGesture(gesture, null, null))
+            if (forward) "Aşağı kaydırma hareketini yaptım." else "Yukarı kaydırma hareketini yaptım."
+        else "Kaydırma hareketi Android tarafından kabul edilmedi."
+    }
+
+    private fun readScreen(): String {
+        val root = currentRoot() ?: return "Aktif ekran içeriğine erişemedim."
+        if (isFinancialScreen(root)) return "Güvenlik için banka ve ödeme ekranlarının içeriğini okumuyorum."
+        val lines = nodes(root).asSequence()
+            .filter { it.isVisibleToUser }
+            .map { normalized(it.text).ifBlank { normalized(it.contentDescription) } }
+            .filter { it.length > 1 }
+            .distinct()
+            .take(60)
+            .toList()
+        return if (lines.isEmpty()) "Ekranda okunabilir metin bulamadım."
+        else "Ekranda gördüklerim: " + lines.joinToString(". ").take(2500)
+    }
+
+    private fun global(action: String): String {
+        val actionId = when (action) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
+            else -> return "Bu sistem hareketini tanımadım."
+        }
+        return if (performGlobalAction(actionId)) {
+            when (action) {
+                "back" -> "Geri gittim."
+                "home" -> "Ana ekranı açtım."
+                "recents" -> "Son uygulamaları açtım."
+                "notifications" -> "Bildirim panelini açtım."
+                else -> "Hızlı ayarları açtım."
+            }
+        } else "Android bu sistem hareketine izin vermedi."
+    }
+
+    companion object {
+        @Volatile private var active: VexoraAccessibilityService? = null
+
+        fun perform(action: String, value: String = ""): String =
+            active?.runCatching { execute(action, value) }?.getOrElse {
+                "Erişilebilirlik işlemi başarısız oldu: ${it.message ?: "bilinmeyen hata"}"
+            } ?: "Telefon kontrolü kapalı. Android Ayarlar > Erişilebilirlik bölümünden VEXORA hizmetini etkinleştir."
+
+        private fun VexoraAccessibilityService.execute(action: String, value: String): String =
+            when (action) {
+                "back", "home", "recents", "notifications", "quick_settings" -> global(action)
+                "tap_text" -> clickText(value)
+                "type_text" -> typeText(value)
+                "scroll_down" -> scroll("down")
+                "scroll_up" -> scroll("up")
+                "read_screen" -> readScreen()
+                else -> "Bu telefon işlemi henüz desteklenmiyor."
+            }
+    }
+}
