@@ -147,9 +147,22 @@ class VexoraAccessibilityService : AccessibilityService() {
     fun typeIntoUnambiguousField(value: String): Boolean {
         val root = rootInActiveWindow ?: return false
         val editable = mutableListOf<AccessibilityNodeInfo>()
+        val sensitiveHints = listOf(
+            "sifre", "parola", "password", "pin", "cvv", "cvc", "otp",
+            "tek kullanimlik", "dogrulama kodu", "guvenlik kodu",
+            "verification code", "security code", "sms kodu"
+        )
         fun visit(node: AccessibilityNodeInfo?) {
             if (node == null) return
-            if (node.isEditable && node.isEnabled) editable.add(node)
+            val descriptor = normalizeLabel(
+                listOfNotNull(
+                    node.hintText?.toString(),
+                    node.contentDescription?.toString(),
+                    node.viewIdResourceName
+                ).joinToString(" ")
+            )
+            val sensitive = node.isPassword || sensitiveHints.any { descriptor.contains(normalizeLabel(it)) }
+            if (node.isEditable && node.isEnabled && !sensitive) editable.add(node)
             for (i in 0 until node.childCount) visit(node.getChild(i))
         }
         visit(root)
