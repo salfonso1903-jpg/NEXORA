@@ -220,7 +220,7 @@ class VexoraWakeService : Service() {
     private fun handleRecognizedSpeech(words: String, ownerVerified: Boolean) {
         if (!running || waitingForResponse) return
         if (isStopPhrase(words)) {
-            sendCommand("VEXORA dur")
+            sendCommand("VEXORA dur", false)
             stopSession()
             return
         }
