@@ -20,6 +20,7 @@ object VexoraCommandRules {
     fun isStopCommand(value: String): Boolean {
         val command = normalize(value)
             .removePrefix("hey vexora ")
+            .removePrefix("hey veksora ")
             .removePrefix("vexora ")
             .removePrefix("veksora ")
             .trim()
