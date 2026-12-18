@@ -42,6 +42,14 @@ class BankAccountReaderTest {
     }
 
     @Test
+    fun doesNotTreatAvailableCreditLimitAsCashBalance() {
+        val accounts = BankAccountReader.readCandidates(
+            listOf("Kredi kartı", "Kullanılabilir limit", "20.000 TL")
+        )
+        assertTrue(accounts.isEmpty())
+    }
+
+    @Test
     fun doesNotInventAccountWhenNoAvailableBalanceLabelExists() {
         assertTrue(
             BankAccountReader.readCandidates(
