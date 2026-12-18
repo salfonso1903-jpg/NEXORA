@@ -142,7 +142,11 @@
   </form>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+window.addEventListener('error', function(){ var g=document.getElementById('authGate'); if(g){g.hidden=false; document.getElementById('authMessage').textContent='Uygulama başlatılamadı. Sayfayı yenileyip tekrar dene.';} });
+window.addEventListener('unhandledrejection', function(e){ var g=document.getElementById('authGate'); if(g){g.hidden=false; document.getElementById('authMessage').textContent='Bağlantı hatası: '+(e.reason&&e.reason.message||'Tekrar dene');} });
+</script>
 <script src="app.js" type="module"></script>
 </body>
   </html>
