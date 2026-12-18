@@ -435,3 +435,66 @@ input::placeholder,textarea::placeholder{color:#6f83a5}
 .chat-input-preview{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:9px;border:1px solid #263f62;border-radius:8px;color:#7188aa;font-size:8px}.chat-input-preview span{color:#9e8aff}
 @media(max-width:1100px){.futurion-bottom-grid{grid-template-columns:1fr 1fr}.communication-panel{grid-column:1/-1}}
 @media(max-width:700px){.futurion-bottom-grid{grid-template-columns:1fr}.communication-panel{grid-column:auto}.task-automation-list{gap:6px}.automation-row{padding:8px}.crm-kpis{grid-template-columns:repeat(2,1fr)}}
+
+/* FUTURION reference composition: one integrated three-column operations cockpit */
+#view-overview{display:none}
+#view-overview.active{display:grid;grid-template-columns:minmax(185px, .82fr) minmax(390px,1.55fr) minmax(235px,1fr);grid-template-rows:auto auto auto auto;gap:12px;align-items:stretch}
+#view-overview>.page-heading{grid-column:1/-1}
+#view-overview .hero-strip,#view-overview>.crm-metrics{display:none!important}
+#view-overview .dashboard-grid,#view-overview .lower-grid,#view-overview .futurion-bottom-grid{display:contents}
+#view-overview .engine-panel{grid-column:2;grid-row:2/4;min-width:0;background:radial-gradient(ellipse at 50% 35%,#182b61 0,#0b1730 62%);border-color:#344b91}
+#view-overview .task-panel{grid-column:3;grid-row:2;min-width:0}
+#view-overview .agent-panel{grid-column:1;grid-row:2;min-width:0}
+#view-overview .pulse-panel-dark{grid-column:1;grid-row:3;min-width:0}
+#view-overview .communication-panel{grid-column:3;grid-row:3;min-width:0}
+#view-overview .crm-overview{grid-column:1;grid-row:4;min-width:0}
+#view-overview .campaign-panel{grid-column:3;grid-row:4;min-width:0}
+#view-overview>.assistant-panel{display:none}
+#view-overview>.integration-ribbon{grid-column:1/-1;grid-row:5}
+#view-overview .engine-panel .panel-heading{justify-content:center;text-align:center}
+#view-overview .engine-panel .panel-heading>div{width:100%}
+#view-overview .engine-panel .panel-heading p{max-width:420px;margin:7px auto}
+#view-overview .source-row{max-width:100%;gap:7px}
+#view-overview .source-node{background:linear-gradient(145deg,#17294d,#111c38);border-color:#435a9a;box-shadow:0 0 14px #536dff22}
+#view-overview .source-node b{font-size:19px;color:#85cfff}
+#view-overview .brain-node{margin:14px auto 8px;max-width:250px;min-height:118px;flex-direction:column;justify-content:center;text-align:center;border:1px solid #566eff;border-radius:18px;background:radial-gradient(circle,#283b88,#111c43 70%);box-shadow:0 0 30px #596bff66,inset 0 0 20px #657aff33}
+#view-overview .brain-glow{font-size:44px;filter:drop-shadow(0 0 12px #8175ff)}
+#view-overview .brain-node b{font-size:12px;letter-spacing:2px}
+#view-overview .brain-node small{font-size:9px}
+#view-overview .branch-lines{height:30px}
+#view-overview .action-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#view-overview .action-node{border-color:#405b91;background:linear-gradient(135deg,#10294a,#171b43);min-height:50px}
+#view-overview .action-node:last-child{grid-column:1/-1;max-width:65%;justify-self:center}
+#view-overview .task-panel .task-mini-stats{justify-content:space-around}
+#view-overview .agent-tiles{grid-template-columns:1fr}
+#view-overview .agent-tile{background:linear-gradient(120deg,#111f3b,#151b3b);border-color:#283f70}
+#view-overview .agent-tile em{display:none}
+#view-overview .crm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+#view-overview .crm-overview .panel-heading{display:block}
+#view-overview .crm-overview .live-pill{display:inline-flex;margin-top:7px}
+#view-overview .integration-ribbon{background:#09162b;border-color:#293e70}
+#view-overview .integration-ribbon>div:last-child{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+#view-overview .integration-ribbon span{justify-content:center;flex-direction:column;text-align:center;min-width:0;padding:10px 5px}
+#view-overview .neon-panel{box-shadow:0 8px 24px #0003,inset 0 1px #ffffff08}
+@media(max-width:1100px) and (min-width:701px){
+ #view-overview.active{grid-template-columns:170px minmax(320px,1fr) 220px}
+}
+@media(max-width:700px){
+ .app-shell{display:grid!important;grid-template-columns:230px minmax(0,1fr);width:225%;zoom:.444;min-height:100vh}
+ .sidebar{position:relative!important;left:auto!important;top:auto;bottom:auto;width:230px;min-height:100vh;transform:none!important}
+ .main-area{min-width:0;width:100%}
+ .mobile-menu{display:none!important}
+ .topbar{height:52px}
+ .page-wrap{padding:12px}
+ #view-overview.active{display:grid;grid-template-columns:170px minmax(320px,1fr) 220px;grid-template-rows:auto auto auto auto;gap:9px}
+ #view-overview>.page-heading{display:flex;align-items:center;justify-content:space-between}
+ #view-overview .engine-panel{grid-column:2;grid-row:2/4}
+ #view-overview .task-panel{grid-column:3;grid-row:2}
+ #view-overview .agent-panel{grid-column:1;grid-row:2}
+ #view-overview .pulse-panel-dark{grid-column:1;grid-row:3}
+ #view-overview .communication-panel{grid-column:3;grid-row:3}
+ #view-overview .crm-overview{grid-column:1;grid-row:4}
+ #view-overview .campaign-panel{grid-column:3;grid-row:4}
+ #view-overview>.integration-ribbon{grid-column:1/-1;grid-row:5}
+ #view-overview .integration-ribbon>div:last-child{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
