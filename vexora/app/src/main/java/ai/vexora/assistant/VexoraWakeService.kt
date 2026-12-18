@@ -152,8 +152,9 @@ class VexoraWakeService : Service() {
                     armed = true
                     val command = removeWakePhrase(words)
                     if (command.isBlank()) {
+                        waitingForResponse = true
                         sendBroadcast(Intent(ACTION_READY).setPackage(packageName))
-                        scheduleRestart(450L)
+                        handler.postDelayed({ resumeAfterResponse() }, RESPONSE_TIMEOUT_MS)
                     } else {
                         waitingForResponse = true
                         sendCommand(command)
