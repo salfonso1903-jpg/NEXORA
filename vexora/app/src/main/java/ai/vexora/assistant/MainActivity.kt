@@ -42,6 +42,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var heard: TextView
     private lateinit var mic: Button
+    companion object { @Volatile var isActivityVisible: Boolean = false }
     private val tr = Locale("tr", "TR")
     private var paused = false
     private var continuousMode = false
@@ -90,6 +91,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
     private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
     private val aiClient by lazy { VexoraAiClient(this) }
+
+    override fun onResume() { super.onResume(); isActivityVisible = true }
+
+    override fun onPause() { isActivityVisible = false; super.onPause() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1501,6 +1506,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        isActivityVisible = false
         continuousMode = false
         listenHandler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(voiceReceiver) } catch (_: Exception) {}
