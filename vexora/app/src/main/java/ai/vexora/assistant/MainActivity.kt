@@ -111,6 +111,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val cmd = norm(raw)
         val service = VexoraAccessibilityService.instance
         when {
+            cmd in listOf("dur", "vexora dur", "islemi durdur", "iptal", "vazgec", "vaz gec", "sus", "konusmayi kes") -> {
+                recognizer?.cancel()
+                tts.stop()
+                status.text = "Durdurdum. Yeni komutunu bekliyorum."
+                mic.isEnabled = true
+            }
+            cmd in listOf("devam et", "vexora devam et", "yeniden dinle") -> {
+                status.text = "Hazırım. Komut vermek için mikrofona dokun."
+            }
             cmd in listOf("geri", "geri git", "geri don", "onceki sayfa") ->
                 respond(if (service?.back() == true) "Geri gidiyorum." else "Geri komutunu uygulayamadım.")
             cmd in listOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") ->
