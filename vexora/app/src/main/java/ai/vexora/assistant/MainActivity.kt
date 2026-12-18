@@ -202,7 +202,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         status.text = "Yapay zekâ düşünüyor…"
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
-        val memories = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
+        val normalizedAsk = norm(userText)
+        val asksAboutMemory = listOf("ben kimim", "beni tani", "benim hakkimda", "benim icin",
+            "ne hatirliyorsun", "hatirla", "hafizam", "neleri seviyorum").any { normalizedAsk.contains(it) }
+        val memories = if (asksAboutMemory)
+            (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
+        else emptyList()
         aiClient.complete(userText, history, memories) { rawResponse ->
             val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
             val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
@@ -382,6 +387,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     "Hafızamdakiler: " + saved.takeLast(20).joinToString(". "))
                 return
             }
+            cmd in listOf("hafizayi temizle", "tum hatirladiklarimi sil", "butun notlarimi sil") -> {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("VEXORA hafızası")
+                    .setMessage("Kaydedilmiş tüm kişisel notlar silinsin mi?")
+                    .setPositiveButton("Sil") { _, _ ->
+                        prefs.edit().remove("life_memory").remove("ai_history").apply()
+                        respond("Hafızamı ve sohbet geçmişini temizledim.")
+                    }
+                    .setNegativeButton("İptal", null)
+                    .show()
+                return
+            }
+            cmd in listOf("sohbet gecmisini temizle", "sohbetleri sil") -> {
+                prefs.edit().remove("ai_history").apply()
+                respond("Sohbet geçmişini temizledim.")
+                return
+            }
             cmd.startsWith("unut ") || cmd.startsWith("bunu unut ") -> {
                 val needle = commandText.replace(
                     Regex("^(bunu\\s+)?unut\\s+", RegexOption.IGNORE_CASE), ""
@@ -505,12 +527,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun launchApp(query: String, announce: Boolean = true): Boolean {
-        if (query.isBlank()) return false
+        val normalizedQuery = norm(query)
+        if (normalizedQuery.isBlank()) return false
         val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-        val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == query }
+        val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == normalizedQuery }
             ?: apps.firstOrNull {
                 val label = norm(packageManager.getApplicationLabel(it).toString())
-                label.contains(query) && query.length > 2
+                label.contains(normalizedQuery) && normalizedQuery.length > 2
             }
         val launch = match?.let { packageManager.getLaunchIntentForPackage(it.packageName) } ?: return false
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
