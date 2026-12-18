@@ -99,8 +99,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
         val vf = IntentFilter(VexoraWakeService.ACTION_COMMAND)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 10)
     }
 
     private fun requestVexoraPermissions() {
@@ -130,6 +128,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 10) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                val serviceIntent = Intent(this, VexoraWakeService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                status.text = "VEXORA aktif. Komutlarını söyleyebilirsin."
+            } else {
+                respond("VEXORA'yı kullanmak için mikrofon izni vermelisin.")
+            }
+        }
         if (requestCode == 21) {
             val audioGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (audioGranted) openAccessibilitySetup()
