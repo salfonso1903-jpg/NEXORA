@@ -245,6 +245,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val value = if (cmd.startsWith("metin yaz ")) raw.substringAfter("metin yaz ", "") else raw.substringAfter("yaz ", "")
                 respond(if (service?.typeText(value.trim()) == true) "Metni yazdım." else "Metin yazılamadı. Önce yazı alanını seç.")
             }
+            cmd.startsWith("youtube'dan muzik ac") || cmd.startsWith("youtube dan muzik ac") ||
+                cmd.startsWith("youtube muzik ac") || cmd.startsWith("youtube'da muzik ac") -> {
+                val query = raw.substringAfter("aç", "").trim().ifBlank { "müzik" }
+                openYouTubeSearch(query)
+            }
+            cmd.startsWith("muzigi degistir") || cmd.startsWith("baska muzik") ||
+                cmd.startsWith("baska sarki") || cmd.startsWith("sarki degistir") -> {
+                val query = raw.substringAfter("değiştir", "").trim()
+                    .ifBlank { raw.substringAfter("başka", "").trim().ifBlank { "başka müzik" } }
+                openYouTubeSearch(query)
+            }
             cmd.startsWith("alarm kur ") || cmd.startsWith("saat ") -> setAlarm(raw)
             cmd.startsWith("ara ") || cmd.startsWith("telefon et ") || cmd.startsWith("numarayi ara ") ->
                 dial(raw.substringAfter(' ').filter { it.isDigit() || it == '+' })
@@ -270,6 +281,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         startActivity(launch)
         respond(packageManager.getApplicationLabel(match).toString() + " uygulamasını açıyorum.")
         return true
+    }
+
+    private fun openYouTubeSearch(query: String) {
+        val url = "https://www.youtube.com/results?search_query=" + Uri.encode(query)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+            respond("YouTube'da $query aramasını açıyorum.")
+        } catch (_: Exception) {
+            respond("YouTube aramasını açamadım.")
+        }
     }
 
     private fun setAlarm(raw: String) {
