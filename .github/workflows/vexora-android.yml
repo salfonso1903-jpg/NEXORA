@@ -58,3 +58,5 @@ jobs:
           path: vexora/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild VEXORA after Shadow Mode, foresight and AI chat integration.
