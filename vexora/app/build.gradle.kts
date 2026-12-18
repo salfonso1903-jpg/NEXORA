@@ -19,6 +19,6 @@ android {
 }
 dependencies {
     implementation("com.github.k2-fsa:sherpa-onnx:v2.0.1") {
-        exclude(group = "com.github.k2-fsa", module = "sherpa-onnx-jvm")
+        exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
     }
 }
