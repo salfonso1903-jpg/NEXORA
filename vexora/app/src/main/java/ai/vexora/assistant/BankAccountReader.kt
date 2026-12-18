@@ -14,10 +14,8 @@ data class BankAccountCandidate(
  * It never guesses a balance from unlabeled numbers or sends screen text off-device.
  */
 object BankAccountReader {
-    private val amountRegex = Regex("""(?<![\\w])(?:₺\\s*)?([0-9]{1,3}(?:[. ][0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+(?:,[0-9]{1,2})?)(?:\\s*(TL|TRY|₺))?(?![\\w])""", RegexOption.IGNORE_CASE)
+    private val amountRegex = Regex("""(?<![\w])(?:₺\s*)?([0-9]{1,3}(?:[. ][0-9]{3})*(?:,[0-9]{1,2})?|[0-9]+(?:,[0-9]{1,2})?)(?:\s*(TL|TRY|₺))?(?![\w])""", RegexOption.IGNORE_CASE)
     private val availableMarkers = listOf("kullanilabilir bakiye", "kullanilabilir", "cekilebilir bakiye", "harcanabilir bakiye")
-    private val balanceMarkers = listOf("hesap bakiyesi", "bakiye")
-    private val excludedMarkers = listOf("kredi limiti", "ek hesap limiti", "borc", "son odeme", "asgari odeme", "bekleyen", "provizyon", "limit")
 
     fun parseAmount(raw: String): Double? {
         val cleaned = raw.trim().replace("₺", "").replace("TL", "", ignoreCase = true).replace(" ", "")
