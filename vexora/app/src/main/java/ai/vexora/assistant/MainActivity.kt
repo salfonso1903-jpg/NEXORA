@@ -112,7 +112,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setTextColor(0xFF58D7FF.toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Türkçe sesli kişisel asistan"; textSize = 16f; gravity = Gravity.CENTER
+            text = "Çevrim içi Türkçe yapay zekâ sesli asistan"; textSize = 16f; gravity = Gravity.CENTER
             setTextColor(0xFFCAD8E8.toInt()); setPadding(0, 6, 0, 22)
         })
         status = TextView(this).apply {
@@ -489,7 +489,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         fields.addView(key)
         android.app.AlertDialog.Builder(this)
             .setTitle("VEXORA yapay zekâ bağlantısı")
-            .setMessage("Doğal sohbet için OpenAI uyumlu bir servis gerekir. API anahtarı Android Keystore ile şifrelenerek cihazda saklanır.")
+            .setMessage("VEXORA çevrim içi çalışır. HTTPS adresi, model adı ve API anahtarı gerekir. API anahtarı Android Keystore ile şifrelenerek cihazda saklanır. ChatGPT aboneliği API kullanım ücretini kapsamaz.")
             .setView(fields)
             .setPositiveButton("Kaydet") { _, _ ->
                 runCatching {
@@ -655,9 +655,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun askAi(userText: String) {
         if (!aiClient.isConfigured()) {
-            if (!runOfflineAssistant(userText)) {
-                respond("Ücretsiz çevrimdışı moddayım. Uygulama açma, geri gitme, kaydırma ve ekranı okuma gibi temel komutları yapabilirim; serbest yapay zekâ sohbeti ve karmaşık uygulama görevleri için ücretli API kullanmıyorum.")
-            }
+            respond("VEXORA çevrim içi yapay zekâ bağlantısı bekliyor. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresini, modelini ve API anahtarını kaydet.")
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
@@ -1187,7 +1185,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         })
     }
 
