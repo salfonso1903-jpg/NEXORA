@@ -53,7 +53,35 @@ $('#newTaskBtn').onclick=openModal;$('#newTaskBtnAlt').onclick=openModal;$('#clo
 $('#mobileMenu').onclick=()=>$('#sidebar').classList.toggle('open');
 $('#exportReportBtn').onclick=()=>{const cols=['title','status','priority','due_at','created_at'];const q=v=>'\"'+String(v??'').replace(/\"/g,'\"\"')+'\"';const csv=[cols.join(','),...tasks.map(t=>cols.map(k=>q(t[k])).join(','))].join('\\r\\n');const url=URL.createObjectURL(new Blob(['\\ufeff',csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='nexora-tasks.csv';a.click();URL.revokeObjectURL(url)};
 $('#authMode').onchange=()=>{const signup=$('#authMode').value==='signup';$('#authNameWrap').hidden=!signup;$('#authSubmit').textContent=signup?'Hesap oluştur':'Giriş yap'};
-$('#authForm').addEventListener('submit',async e=>{e.preventDefault();busy(e.currentTarget,true);const email=$('#authEmail').value.trim(),password=$('#authPassword').value;const signup=$('#authMode').value==='signup';const result=signup?await supabase.auth.signUp({email,password,options:{data:{display_name:$('#authName').value.trim()||email.split('@')[0]}}}):await supabase.auth.signInWithPassword({email,password});busy(e.currentTarget,false);if(result.error)return $('#authMessage').textContent=result.error.message;if(signup&&!result.data.session)return $('#authMessage').textContent='E-postanı doğrula, ardından giriş yap.';user=result.data.user;await loadWorkspace()});
+$('#authForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget;
+ const email=$('#authEmail').value.trim();
+ const password=$('#authPassword').value;
+ const signup=$('#authMode').value==='signup';
+ $('#authMessage').textContent='';
+ busy(form,true);
+ try{
+  const request=signup
+   ? supabase.auth.signUp({email,password,options:{data:{display_name:$('#authName').value.trim()||email.split('@')[0]}}})
+   : supabase.auth.signInWithPassword({email,password});
+  const result=await Promise.race([
+   request,
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Bağlantı zaman aşımına uğradı. İnternet bağlantını kontrol edip tekrar dene.')),20000))
+  ]);
+  if(result.error) throw result.error;
+  if(signup&&!result.data.session){
+   $('#authMessage').textContent='Hesabın oluşturuldu. E-postanı doğrula, ardından giriş yap.';
+   return;
+  }
+  user=result.data.user;
+  await loadWorkspace();
+ }catch(error){
+  $('#authMessage').textContent=error?.message||'İşlem tamamlanamadı. Tekrar dene.';
+ }finally{
+  busy(form,false);
+ }
+});
 $('#workspaceForm').addEventListener('submit',async e=>{e.preventDefault();busy(e.currentTarget,true);const {data:o,error}=await supabase.from('organizations').insert({name:$('#companyName').value.trim(),owner_user_id:user.id}).select('id,name').single();if(error){busy(e.currentTarget,false);return $('#workspaceMessage').textContent=error.message}const {error:me}=await supabase.from('organization_members').insert({organization_id:o.id,user_id:user.id,role:'owner'});busy(e.currentTarget,false);if(me)return $('#workspaceMessage').textContent=me.message;org=o;showApp();await refreshAll()});
 $('#taskForm').addEventListener('submit',async e=>{e.preventDefault();const due=$('#taskDueAt').value;const {error}=await supabase.from('tasks').insert({organization_id:org.id,title:$('#taskName').value.trim(),description:$('#taskDescription').value.trim(),priority:({'Normal':'normal','Yüksek':'high','Kritik':'urgent'})[$('#taskPriority').value],assigned_to:$('#taskOwner').value==='self'?user.id:null,due_at:due?new Date(due).toISOString():null,created_by:user.id});if(error)return toast(error.message);e.target.reset();closeModal();await loadTasks();showView('tasks');toast('Görev kaydedildi')});
 $('#agentForm').addEventListener('submit',async e=>{e.preventDefault();const {error}=await supabase.from('ai_agents').insert({organization_id:org.id,name:$('#agentName').value.trim(),purpose:$('#agentRole').value.trim(),status:'draft',created_by:user.id});if(error)return toast(error.message);e.target.reset();await loadAgents();toast('Çalışan profili oluşturuldu')});
