@@ -869,7 +869,25 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         )
         val match = pattern.find(raw)
         if (match == null) {
-            respond("Kişiyi ve mesajı şu şekilde söyle: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
+            val messageText = Regex("""(?:mesaj|şunu yaz|sunu yaz)\\s*[:,]?\\s*(.+)$""", RegexOption.IGNORE_CASE)
+                .find(raw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            try {
+                if (messageText.isNotBlank()) {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, messageText)
+                        setPackage("com.whatsapp")
+                    }
+                    startActivity(Intent.createChooser(share, "WhatsApp'ta kişiyi seç"))
+                    respond("WhatsApp paylaşım ekranını açtım. Alıcıyı seçip mesajı sen gönder.")
+                } else if (!launchApp("whatsapp", announce = false)) {
+                    respond("WhatsApp yüklü görünmüyor.")
+                } else {
+                    respond("WhatsApp'ı açtım. Mesaj göndereceğin kişiyi seç. Kişi seçme ve gönderme işlemini sen tamamlamalısın.")
+                }
+            } catch (_: Exception) {
+                respond("WhatsApp açılamadı. Kontrol edip tekrar dene.")
+            }
             return true
         }
         var contact = match.groupValues[1].trim().trim(',', ':', ';', ' ')
