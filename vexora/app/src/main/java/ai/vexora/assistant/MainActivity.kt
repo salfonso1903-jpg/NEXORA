@@ -465,6 +465,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             val step = action to value
+            if (isFinancialTransferRequest(originalTask) &&
+                (action == "type_text" || (action == "tap_text" && isBankFinalActionLabel(value)))) {
+                finishAppAgentTask(
+                    originalTask, history,
+                    combineAgentFeedback(
+                        "Güvenlik nedeniyle VEXORA finansal transfer için alıcı/tutar bilgisi girmiyor veya son gönder/onay düğmesine basmıyor. Kaynak hesabı ve bakiyeyi bankanın ekranında sen doğrulamalı, son onayı kendin vermelisin.",
+                        completedActions
+                    )
+                )
+                return@complete
+            }
             val performStep: () -> Unit = {
                 if (action == "whatsapp_draft") {
                     prepareWhatsAppDraft(value) { result ->
@@ -516,6 +527,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setNegativeButton("İptal") { _, _ -> onCancel() }
             .setOnCancelListener { onCancel() }
             .show()
+    }
+
+    private fun isFinancialTransferRequest(command: String): Boolean {
+        val request = norm(command)
+        val phrases = listOf(
+            "para gonder", "para transfer", "havale", "eft", "swift",
+            "baska hesaba para", "hesabimdan para", "odeme yap",
+            "fatura ode", "kredi karti borcu ode", "kart borcu ode"
+        )
+        return phrases.any { request.contains(norm(it)) }
     }
 
     private fun isActionFailure(message: String): Boolean {
