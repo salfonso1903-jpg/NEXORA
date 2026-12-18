@@ -20,10 +20,14 @@ import android.speech.*
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.Normalizer
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
@@ -37,6 +41,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val listenHandler = Handler(Looper.getMainLooper())
     private val voiceReceiver = object : BroadcastReceiver() { override fun onReceive(context: Context?, intent: Intent?) { val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty(); if (spoken.isNotBlank()) { heard.text = spoken; execute(spoken) } } }
     private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
+    private val aiClient by lazy { VexoraAiClient(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +88,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(Button(this).apply {
             text = "VEXORA ayarları"
             setOnClickListener { showVexoraSettings() }
+        }, LinearLayout.LayoutParams(-1, 50))
+        root.addView(Button(this).apply {
+            text = "Yapay zekâ bağlantısı"
+            setOnClickListener { showAiSettings() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
             text = "VEXORA için izinleri ayarla"
@@ -143,6 +152,99 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val audioGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (audioGranted) openAccessibilitySetup()
             else respond("Sesli komutlar için mikrofon izni gerekli.")
+        }
+    }
+
+    private fun showAiSettings() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 8, 28, 0)
+        }
+        val endpoint = EditText(this).apply {
+            hint = "API adresi (OpenAI uyumlu)"
+            setSingleLine(true)
+            setText(aiClient.endpoint())
+        }
+        val model = EditText(this).apply {
+            hint = "Model adı"
+            setSingleLine(true)
+            setText(aiClient.model())
+        }
+        val key = EditText(this).apply {
+            hint = if (aiClient.isConfigured()) "API anahtarı kayıtlı (değiştirmek için gir)" else "API anahtarı"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        fields.addView(endpoint)
+        fields.addView(model)
+        fields.addView(key)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("VEXORA yapay zekâ bağlantısı")
+            .setMessage("Doğal sohbet için OpenAI uyumlu bir servis gerekir. API anahtarı Android Keystore ile şifrelenerek cihazda saklanır.")
+            .setView(fields)
+            .setPositiveButton("Kaydet") { _, _ ->
+                runCatching {
+                    aiClient.saveConfig(endpoint.text.toString(), model.text.toString(), key.text.toString())
+                }.onSuccess { respond("Yapay zekâ bağlantı ayarlarını kaydettim.") }
+                    .onFailure { respond("Ayar kaydedilemedi: ${it.message}") }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun askAi(userText: String) {
+        if (!aiClient.isConfigured()) {
+            respond("Bu özellik için Yapay zekâ bağlantısı bölümünden güvenli API ayarı yapmalısın.")
+            return
+        }
+        status.text = "Yapay zekâ düşünüyor…"
+        val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
+        val memories = (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
+        aiClient.complete(userText, history, memories) { rawResponse ->
+            val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
+            val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
+            val action = parsed?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
+            val value = parsed?.optString("value", "") ?: ""
+            val actionFeedback = executeAiAction(action, value)
+            val finalReply = if (actionFeedback.isNullOrBlank()) reply else "$reply $actionFeedback"
+            val updated = JSONArray(history.toString())
+            updated.put(JSONObject().put("role", "user").put("content", userText))
+            updated.put(JSONObject().put("role", "assistant").put("content", reply))
+            while (updated.length() > 12) updated.remove(0)
+            prefs.edit().putString("ai_history", updated.toString()).apply()
+            respond(finalReply)
+        }
+    }
+
+    private fun executeAiAction(action: String, value: String): String? {
+        val accessibility = VexoraAccessibilityService.instance
+        return when (action) {
+            "none", "" -> null
+            "open_app" -> if (launchApp(value)) null else "Uygulamayı bulamadım."
+            "back" -> if (accessibility?.back() == true) null else "Geri komutunu uygulayamadım."
+            "home" -> if (accessibility?.home() == true) null else "Ana ekrana dönemedim."
+            "scroll_up" -> if (accessibility?.scrollUp() == true) null else "Yukarı kaydıramadım."
+            "scroll_down" -> if (accessibility?.scrollDown() == true) null else "Aşağı kaydıramadım."
+            "volume_up" -> { adjustMediaVolume(1); null }
+            "volume_down" -> { adjustMediaVolume(-1); null }
+            "media_play" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); null }
+            "media_pause" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); null }
+            "media_next" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); null }
+            "media_previous" -> { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); null }
+            "read_screen" -> accessibility?.readVisibleText()?.takeIf { it.isNotBlank() }
+                ?: "Ekrandaki metni okuyamadım."
+            "tap_text" -> if (accessibility?.clickText(value) == true) null else "İstenen öğeyi ekranda bulamadım."
+            "type_text" -> if (accessibility?.typeText(value) == true) null else "Metni yazmak için önce bir alan seç."
+            "dial" -> {
+                val number = value.filter { it.isDigit() || it == '+' }
+                if (number.isBlank()) "Aranacak numara belirtilmedi."
+                else {
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+                    "Arama ekranını açtım; aramayı sen onaylayabilirsin."
+                }
+            }
+            "set_alarm" -> { setAlarm("alarm kur $value"); null }
+            else -> null
         }
     }
 
@@ -353,8 +455,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val appName = cmd.removePrefix("ac ").removeSuffix(" uygulamasini ac").removeSuffix(" ac").trim()
                 if (!launchApp(appName)) respond("$appName uygulamasını bulamadım.")
             }
-            else -> if (!launchApp(cmd))
-                respond("Komutu tam anlayamadım. Uygulama adı aç, geri git, aşağı kaydır, ekranı oku veya alarm kur diyebilirsin.")
+            else -> if (!launchApp(cmd)) askAi(raw)
         }
     }
 
