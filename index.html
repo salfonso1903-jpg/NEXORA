@@ -1,0 +1,148 @@
+
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08111f">
+<title>NEXORA — Autonomous Operations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="gate" id="authGate" hidden>
+  <form class="gate-card" id="authForm">
+    <div class="brand-mark gate-mark"><span></span><span></span><span></span></div>
+    <div class="eyebrow">NEXORA · INTELLIGENCE OS</div>
+    <h1>Operasyonlarını yönet.</h1>
+    <p>Güvenli çalışma alanına giriş yap veya yeni hesabını oluştur.</p>
+    <label id="authNameWrap" hidden>Adın<input id="authName" autocomplete="name" placeholder="Ad Soyad"></label>
+    <label>E-posta<input id="authEmail" type="email" autocomplete="email" required placeholder="ornek@email.com"></label>
+    <label>Şifre<input id="authPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="En az 8 karakter"></label>
+    <select id="authMode"><option value="login">Giriş yap</option><option value="signup">Yeni hesap oluştur</option></select>
+    <button class="primary-btn" id="authSubmit" type="submit">Giriş yap</button>
+    <p class="form-message" id="authMessage" aria-live="polite"></p>
+  </form>
+</div>
+
+<div class="gate" id="workspaceGate" hidden>
+  <form class="gate-card" id="workspaceForm">
+    <div class="eyebrow">NEXORA · WORKSPACE</div>
+    <h1>Şirket çalışma alanını oluştur.</h1>
+    <p>Görevlerini ve operasyonlarını tek bir yerde yönet.</p>
+    <label>Şirket adı<input id="companyName" required maxlength="120" placeholder="Şirketinin adı"></label>
+    <button class="primary-btn" type="submit">Çalışma alanı oluştur</button>
+    <p class="form-message" id="workspaceMessage" aria-live="polite"></p>
+  </form>
+</div>
+
+<div class="app-shell" id="appShell" hidden>
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#" data-goto="overview">
+    <span class="brand-mark"><span></span><span></span><span></span></span>
+    <span>NEXORA<small>OPERATIONS INTELLIGENCE</small></span>
+  </a>
+  <div class="workspace-label">ÇALIŞMA ALANI</div>
+  <nav class="nav-list">
+    <button class="nav-item active" data-view="overview">◫ <span>Genel Bakış</span></button>
+    <button class="nav-item" data-view="tasks">▤ <span>Görev Merkezi</span><b id="navTaskCount">0</b></button>
+    <button class="nav-item" data-view="agents">✧ <span>Dijital Çalışanlar</span></button>
+    <button class="nav-item" data-view="decisions">⌁ <span>Karar Simülatörü</span></button>
+    <button class="nav-item" data-view="proof">◈ <span>Kanıt Defteri</span></button>
+    <button class="nav-item" data-view="flows">⇄ <span>İş Akışları</span></button>
+    <button class="nav-item" data-view="analytics">▥ <span>Analizler</span></button>
+    <button class="nav-item" data-view="integrations">⌘ <span>Entegrasyonlar</span></button>
+    <button class="nav-item" data-view="settings">⚙ <span>Ayarlar</span></button>
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="online-indicator"><i></i> Sistem hazır</div>
+    <button class="signout-btn" id="signOutBtn">Oturumu kapat</button>
+  </div>
+</aside>
+
+<main class="main-area">
+<header class="topbar">
+  <button class="mobile-menu" id="mobileMenu" aria-label="Menüyü aç">☰</button>
+  <div class="breadcrumbs">NEXORA <span>/</span> <b id="crumbName">Genel Bakış</b></div>
+  <div class="topbar-right"><span class="secure-label">● Güvenli çalışma alanı</span></div>
+</header>
+
+<div class="page-wrap">
+<section class="page-heading">
+  <div><div class="eyebrow">OPERATIONS INTELLIGENCE</div><h1 id="pageTitle">Operasyonlara genel bakış</h1><p id="pageSub">Genel Bakış · NEXORA çalışma alanı</p></div>
+  <button class="primary-btn" id="newTaskBtn">＋ Yeni görev</button>
+</section>
+
+<section class="view active" id="view-overview">
+  <div class="stat-grid">
+    <article class="stat-card"><span>Aktif görev</span><strong id="statActive">0</strong><small>Devam eden işler</small></article>
+    <article class="stat-card"><span>Bekleyen görev</span><strong id="statPending">0</strong><small>Başlamayı bekliyor</small></article>
+    <article class="stat-card"><span>Tamamlanan görev</span><strong id="statVerified">0</strong><small>Tamamlanma kayıtları</small></article>
+    <article class="stat-card"><span>Aktif iş akışı</span><strong id="statFlows">0</strong><small>Tanımlı süreçler</small></article>
+  </div>
+  <div class="content-grid">
+    <article class="panel wide-panel"><div class="panel-heading"><div><h2>Son görevler</h2><p>Çalışma alanındaki en son hareketler</p></div><button class="text-btn" data-goto="tasks">Tüm görevler →</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Görev</th><th>Atama</th><th>Durum</th><th>Güncelleme</th></tr></thead><tbody id="recentTasks"><tr><td colspan="4">Yükleniyor…</td></tr></tbody></table></div>
+    </article>
+    <article class="panel"><div class="panel-heading"><div><h2>NEXORA Pulse</h2><p>Operasyon risk görünümü</p></div></div><div id="pulseFindings" class="pulse-list"><p>Veriler yükleniyor…</p></div></article>
+  </div>
+  <article class="panel assistant-panel"><div><div class="eyebrow">NEXORA AI</div><h2>Operasyon asistanı</h2><p>Görevlerin ve çalışma alanın hakkında soru sor.</p></div><form id="aiForm"><textarea id="aiPrompt" rows="3" placeholder="Örneğin: Geciken işlerim hangileri?"></textarea><button class="primary-btn" type="submit">Asistana sor</button></form><div id="aiAnswer" class="ai-answer" hidden></div></article>
+</section>
+
+<section class="view" id="view-tasks">
+  <article class="panel"><div class="panel-heading"><div><h2>Görev merkezi</h2><p>Görevleri takip et, filtrele ve ilerlet.</p></div><button class="primary-btn" id="newTaskBtnAlt" onclick="openModal()">＋ Görev oluştur</button></div>
+  <div class="tabs"><button class="tab active" data-filter="all">Tümü</button><button class="tab" data-filter="active">Devam eden</button><button class="tab" data-filter="pending">Bekleyen</button><button class="tab" data-filter="done">Tamamlanan</button></div>
+  <div class="table-wrap"><table><thead><tr><th>Görev</th><th>Atama</th><th>Öncelik</th><th>Durum</th><th>İşlem</th></tr></thead><tbody id="allTasks"><tr><td colspan="5">Yükleniyor…</td></tr></tbody></table></div></article>
+</section>
+
+<section class="view" id="view-agents">
+  <article class="panel"><div class="panel-heading"><div><h2>Dijital çalışanlar</h2><p>Organizasyonuna bağlı yapay zekâ çalışan profilleri.</p></div></div><form id="agentForm" class="inline-form"><input id="agentName" required placeholder="Çalışan adı"><input id="agentRole" required placeholder="Görev / rol"><button class="primary-btn">Profil oluştur</button></form><div id="agentList" class="record-list"></div></article>
+</section>
+
+<section class="view" id="view-decisions">
+  <article class="panel"><div class="panel-heading"><div><h2>Karar simülatörü</h2><p>Alternatif senaryoları karşılaştır. Sonuçlar tahmindir, garanti değildir.</p></div></div>
+  <form id="decisionForm" class="form-grid"><label>Karar başlığı<input id="decisionTitle" required placeholder="Örn. Üretim kapasitesini artırma"></label><label>Karar bağlamı<textarea id="decisionContext" rows="2" placeholder="Mevcut durumu açıkla"></textarea></label><label>Kapasite artışı (%)<input id="capacityBoost" type="number" min="0" max="100" value="10"></label><label>İş yükü artışı (%)<input id="stressLoad" type="number" min="0" max="100" value="20"></label><button class="primary-btn" type="submit">Senaryoları hesapla</button></form><div id="decisionResult"></div><div id="decisionHistory" class="record-list"></div></article>
+</section>
+
+<section class="view" id="view-proof">
+  <article class="panel"><div class="panel-heading"><div><h2>Kanıt defteri</h2><p>Görevlerle ilişkili dosya ve işlem kayıtları.</p></div></div><form id="evidenceForm" class="form-grid"><label>Kayıt başlığı<input id="evidenceTitle" required placeholder="Kanıt başlığı"></label><label>Açıklama<textarea id="evidenceContent" rows="3" placeholder="Açıklama veya not"></textarea></label><label>Dosya (isteğe bağlı)<input id="evidenceFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.docx"></label><button class="primary-btn" type="submit">Kanıt kaydet</button></form><div id="proofRecords" class="record-list"></div></article>
+</section>
+
+<section class="view" id="view-flows">
+  <article class="panel"><div class="panel-heading"><div><h2>İş akışları</h2><p>Operasyon süreçlerini tanımla ve manuel risk taraması yap.</p></div></div><form id="workflowForm" class="inline-form"><input id="workflowName" required placeholder="İş akışı adı"><button class="primary-btn">İş akışı oluştur</button></form><div id="workflowList" class="record-list"></div></article>
+</section>
+
+<section class="view" id="view-analytics">
+  <div class="stat-grid"><article class="stat-card"><span>Açık görevler</span><strong id="analyticsOpen">0</strong></article><article class="stat-card"><span>Geciken görevler</span><strong id="analyticsOverdue">0</strong></article><article class="stat-card"><span>Engellenen görevler</span><strong id="analyticsBlocked">0</strong></article><article class="stat-card"><span>Tamamlanma oranı</span><strong id="analyticsCompletion">0%</strong></article></div>
+  <article class="panel"><div class="panel-heading"><div><h2>Görev dağılımı</h2><p>Durumlara göre operasyon görünümü</p></div><button class="secondary-btn" id="exportReportBtn">CSV dışa aktar</button></div><div id="analyticsBreakdown" class="record-list"></div></article>
+</section>
+
+<section class="view" id="view-integrations">
+  <article class="panel"><div class="panel-heading"><div><h2>Entegrasyonlar</h2><p>Harici bağlantıların mevcut durumu.</p></div></div><div class="integration-list"><div><b>Supabase</b><span class="status done">Bağlı</span></div><div><b>NEXORA AI</b><span class="status pending">API anahtarı gerekli</span></div><div><b>ERP / CRM</b><span class="status pending">Planlandı</span></div><div><b>E-posta ve bildirim</b><span class="status pending">Planlandı</span></div></div></article>
+</section>
+
+<section class="view" id="view-settings">
+  <article class="panel"><div class="panel-heading"><div><h2>Çalışma alanı ayarları</h2><p>Şirket ve hesap bilgileri.</p></div></div><div id="workspaceDetails"></div><button class="secondary-btn" id="signOutSettings">Oturumu kapat</button></article>
+</section>
+</div>
+</main>
+</div>
+
+<div class="modal-backdrop" id="modal">
+  <form class="modal-card" id="taskForm">
+    <div class="panel-heading"><div><h2>Yeni görev oluştur</h2><p>Görev bilgilerini gir.</p></div><button type="button" class="icon-btn" id="closeModal">×</button></div>
+    <label>Görev adı<input id="taskName" required maxlength="180" placeholder="Görev başlığı"></label>
+    <label>Açıklama<textarea id="taskDescription" rows="3" placeholder="Görev açıklaması"></textarea></label>
+    <div class="form-grid"><label>Öncelik<select id="taskPriority"><option>Normal</option><option>Yüksek</option><option>Kritik</option></select></label><label>Atama<select id="taskOwner"><option value="self">Bana ata</option><option value="unassigned">Atama yapma</option></select></label></div>
+    <label>Son tarih<input id="taskDueAt" type="datetime-local"></label>
+    <div class="modal-actions"><button type="button" class="secondary-btn" id="cancelModal">Vazgeç</button><button class="primary-btn" type="submit">Görevi kaydet</button></div>
+  </form>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js" type="module"></script>
+</body>
+  </html>
+                                                                                                                                                                                                               
