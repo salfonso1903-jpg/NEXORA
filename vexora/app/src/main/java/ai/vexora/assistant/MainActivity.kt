@@ -467,7 +467,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private fun showAiSettings() {
         android.app.AlertDialog.Builder(this)
             .setTitle("VEXORA çevrim içi yapay zekâ")
-            .setMessage("VEXORA güvenli bulut bağlantısına ayarlı. OpenAI API anahtarı uygulamada veya APK içinde tutulmaz; Supabase sunucu gizli ayarlarında saklanır. Sunucu modeli: gpt-4o-mini. API anahtarı henüz sunucuya eklenmediyse bağlantı kurulamaz. ChatGPT aboneliği API kullanım ücretini kapsamaz.")
+            .setMessage("VEXORA güvenli bulut bağlantısını kullanır. OpenAI API anahtarı uygulamada veya APK içinde tutulmaz; Supabase sunucu gizli ayarlarında saklanır. Model sunucu tarafından seçilir. İnternet ve geçerli Supabase oturumu gerekir. API kullanımı ChatGPT aboneliğinden ayrıdır ve ayrıca ücretlendirilebilir.")
             .setPositiveButton("Tamam", null)
             .show()
     }
@@ -501,7 +501,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val question = input.text.toString().trim()
             if (question.isBlank()) return@setOnClickListener
             if (!aiClient.isConfigured()) {
-                transcript.text = transcript.text.toString() + "\n\nAPI bağlantısı kurulmamış. Önce Yapay zekâ bağlantısı bölümünden HTTPS servis adresi, model ve API anahtarı gir."
+                transcript.text = transcript.text.toString() + "\n\nÇevrim içi bağlantı hazır değil. İnternet bağlantını ve Supabase anonim oturum ayarını kontrol et."
                 return@setOnClickListener
             }
             input.setText("")
