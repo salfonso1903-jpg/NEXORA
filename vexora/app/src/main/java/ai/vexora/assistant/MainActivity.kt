@@ -369,55 +369,179 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             respond("Yapay zekâ sohbeti için Yapay zekâ bağlantısı bölümüne servis anahtarı eklemelisin.")
             return
         }
-        status.text = "Yapay zekâ düşünüyor…"
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
         val normalizedAsk = norm(userText)
-        val asksAboutMemory = listOf("ben kimim", "beni tani", "benim hakkimda", "benim icin",
-            "ne hatirliyorsun", "hatirla", "hafizam", "neleri seviyorum").any { normalizedAsk.contains(it) }
+        val asksAboutMemory = listOf(
+            "ben kimim", "beni tani", "benim hakkimda", "benim icin",
+            "ne hatirliyorsun", "hatirla", "hafizam", "neleri seviyorum"
+        ).any { normalizedAsk.contains(it) }
         val memories = if (asksAboutMemory)
             (prefs.getStringSet("life_memory", emptySet()) ?: emptySet()).toList()
         else emptyList()
+
+        status.text = "VEXORA görevi planlıyor…"
+        runAppAgentStep(userText, history, memories, mutableListOf(), 0)
+    }
+
+    /**
+     * Re-evaluates the visible app after each successful action. This avoids
+     * blindly executing a long plan against a screen that may have changed.
+     */
+    private fun runAppAgentStep(
+        originalTask: String,
+        history: JSONArray,
+        memories: List<String>,
+        completedActions: MutableList<String>,
+        stepNumber: Int
+    ) {
+        if (stepNumber >= 8) {
+            finishAppAgentTask(
+                originalTask, history,
+                combineAgentFeedback("Güvenlik için bu görevde sekiz işlem adımından sonra durdum.", completedActions)
+            )
+            return
+        }
+
         val accessibility = VexoraAccessibilityService.instance
         val activePackage = accessibility?.activePackageName().orEmpty()
+        val financialApp = activePackage.isNotBlank() && isRecognizedFinancialApp(activePackage)
         val screenContext = if (prefs.getBoolean("share_screen_context", false) &&
-            activePackage.isNotBlank() && !isRecognizedFinancialApp(activePackage)) {
+            activePackage.isNotBlank() && !financialApp) {
             accessibility?.readVisibleText()?.take(1800).orEmpty()
         } else ""
-        val contextualRequest = if (screenContext.isNotBlank()) {
-            "KULLANICI KOMUTU: $userText\n\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı ekran metni paylaşımını açtı):\n$screenContext\n\nYalnızca bu görünür bağlama dayan; ekranda olmayan düğme veya kişi uydurma."
-        } else userText
-        aiClient.complete(contextualRequest, history, memories) { rawResponse ->
-            val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
-            val reply = parsed?.optString("say")?.takeIf { it.isNotBlank() } ?: rawResponse
-            val updated = JSONArray(history.toString())
-            updated.put(JSONObject().put("role", "user").put("content", userText))
-            updated.put(JSONObject().put("role", "assistant").put("content", reply))
-            while (updated.length() > 12) updated.remove(0)
-            prefs.edit().putString("ai_history", updated.toString()).apply()
 
-            val steps = parsed?.optJSONArray("steps")
-            val safeSteps = if (steps != null && steps.length() > 0) {
-                (0 until minOf(4, steps.length())).mapNotNull { index ->
-                    steps.optJSONObject(index)?.let {
-                        it.optString("action", "none").lowercase(Locale.ROOT) to it.optString("value", "")
-                    }
-                }.filter { it.first != "none" }
+        val prompt = buildString {
+            append("KULLANICININ ASIL GÖREVİ: ")
+            append(originalTask)
+            append("\n\nŞİMDİYE KADAR BAŞARIYLA TAMAMLANAN ADIMLAR:\n")
+            append(if (completedActions.isEmpty()) "Henüz yok." else completedActions.joinToString("\n"))
+            if (financialApp) {
+                append("\n\nGÜVENLİK: Şu an tanınan bir bankacılık/ödeme uygulaması açık. Ekran içeriği yapay zekâya gönderilmiyor. Parola, PIN, OTP, biyometri, tutar girişi veya para transferi/ödeme son onayı yapma. Kullanıcıya kendisinin tamamlaması gereken adımı söyle.")
+            } else if (screenContext.isNotBlank()) {
+                append("\n\nŞU ANDA AÇIK UYGULAMANIN EKRAN BAĞLAMI (kullanıcı paylaşım izni verdi):\n")
+                append(screenContext)
             } else {
-                val action = parsed?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
-                val value = parsed?.optString("value", "") ?: ""
-                if (action == "none") emptyList() else listOf(action to value)
+                append("\n\nEkran bağlamı mevcut değil. Yalnızca kullanıcının komutunda açıkça belirtilen görünür hedefleri kullan; düğme veya kişi adı uydurma.")
             }
-            if (safeSteps.isEmpty()) {
-                respond(reply)
-            } else if (prefs.getBoolean("shadow_mode", false) ||
-                safeSteps.any { requiresExternalActionConfirmation(it) }) {
-                showShadowPlan(reply, safeSteps)
-            } else {
-                executeAiSteps(safeSteps, 0, mutableListOf()) { feedback ->
-                    respond(if (feedback.isBlank()) reply else "$reply $feedback")
+            append("\n\nŞimdi yalnızca sıradaki TEK güvenli adımı seç. Bir adım uygulandıktan sonra ekran yeniden okunacak. İşlem tamamlandıysa veya güvenilir biçimde ilerleyemiyorsan steps boş bırak ve nedenini söyle.")
+            append("\nYanıt biçimi sadece JSON: {\"say\":\"kısa Türkçe açıklama\",\"steps\":[{\"action\":\"action adı\",\"value\":\"değer\"}]}. En fazla bir step üret.")
+        }
+
+        aiClient.complete(prompt, history, memories) { rawResponse ->
+            val parsed = runCatching { JSONObject(rawResponse) }.getOrNull()
+            if (parsed == null) {
+                finishAppAgentTask(originalTask, history, rawResponse)
+                return@complete
+            }
+            val reply = parsed.optString("say").takeIf { it.isNotBlank() } ?: "VEXORA yanıt aldı."
+            val firstStep = parsed.optJSONArray("steps")?.optJSONObject(0)
+            val action = firstStep?.optString("action", "none")?.lowercase(Locale.ROOT) ?: "none"
+            val value = firstStep?.optString("value", "") ?: ""
+
+            if (action == "none" || action.isBlank()) {
+                finishAppAgentTask(originalTask, history, combineAgentFeedback(reply, completedActions))
+                return@complete
+            }
+
+            val allowedActions = setOf(
+                "open_app", "back", "home", "scroll_up", "scroll_down",
+                "volume_up", "volume_down", "media_play", "media_pause",
+                "media_next", "media_previous", "read_screen", "tap_text",
+                "type_text", "dial", "set_alarm", "whatsapp_draft"
+            )
+            if (action !in allowedActions) {
+                finishAppAgentTask(originalTask, history, combineAgentFeedback(
+                    "İstenen işlem türünü güvenli biçimde tanıyamadım; durdum.", completedActions
+                ))
+                return@complete
+            }
+
+            val signature = "$action|$value"
+            if (completedActions.any { it.startsWith("ACTION:$signature|") }) {
+                finishAppAgentTask(originalTask, history, combineAgentFeedback(
+                    "Aynı adım tekrarlandı ve ekranda ilerleme doğrulanamadı. Yanlış işlem yapmamak için durdum.", completedActions
+                ))
+                return@complete
+            }
+
+            val step = action to value
+            val performStep: () -> Unit = {
+                if (action == "whatsapp_draft") {
+                    prepareWhatsAppDraft(value) { result ->
+                        finishAppAgentTask(originalTask, history, combineAgentFeedback(result, completedActions))
+                    }
+                } else {
+                    val result = executeAiAction(action, value).orEmpty()
+                    if (action == "read_screen") {
+                        // Read screen text aloud/on-device only. Never feed it back to the remote AI.
+                        finishAppAgentTask(originalTask, history, result.ifBlank { "Ekrandaki metni okuyamadım." })
+                    } else if (result.isBlank() || isActionFailure(result)) {
+                        finishAppAgentTask(originalTask, history, combineAgentFeedback(
+                            result.ifBlank { reply }, completedActions
+                        ))
+                    } else {
+                        completedActions.add("ACTION:$signature|RESULT:$result")
+                        status.text = result
+                        listenHandler.postDelayed({
+                            runAppAgentStep(originalTask, history, memories, completedActions, stepNumber + 1)
+                        }, 900L)
+                    }
                 }
             }
+
+            if (prefs.getBoolean("shadow_mode", false) ||
+                requiresExternalActionConfirmation(step) || action == "whatsapp_draft") {
+                showAgentStepConfirmation(reply, step, performStep) {
+                    finishAppAgentTask(originalTask, history, combineAgentFeedback(
+                        "İşlem kullanıcı tarafından iptal edildi.", completedActions
+                    ))
+                }
+            } else {
+                performStep()
+            }
         }
+    }
+
+    private fun showAgentStepConfirmation(
+        explanation: String,
+        step: Pair<String, String>,
+        onApprove: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (prefs.getBoolean("shadow_mode", false)) "Gölge Modu • sıradaki adım" else "İşlem öncesi onay")
+            .setMessage(explanation + "\n\nSıradaki adım:\n" + describeAiStep(step) +
+                "\n\nOnaylamadan bu adım uygulanmayacak.")
+            .setPositiveButton("Onayla ve devam et") { _, _ -> onApprove() }
+            .setNegativeButton("İptal") { _, _ -> onCancel() }
+            .setOnCancelListener { onCancel() }
+            .show()
+    }
+
+    private fun isActionFailure(message: String): Boolean {
+        val normalized = norm(message)
+        val failureMarkers = listOf(
+            "bulamadim", "yapamadim", "uygulanamadi", "acilamadi",
+            "yazamadi", "metni yazmak icin", "izin etkin degil",
+            "tek ve guvenli olarak bulamadim", "son onayini vexora yapmaz"
+        )
+        return failureMarkers.any { normalized.contains(it) }
+    }
+
+    private fun combineAgentFeedback(reply: String, completedActions: List<String>): String {
+        val results = completedActions.mapNotNull { entry ->
+            entry.substringAfter("|RESULT:", "").takeIf { it.isNotBlank() }
+        }
+        return (results + reply).filter { it.isNotBlank() }.distinct().joinToString(" ")
+    }
+
+    private fun finishAppAgentTask(userText: String, history: JSONArray, answer: String) {
+        val updated = JSONArray(history.toString())
+        updated.put(JSONObject().put("role", "user").put("content", userText))
+        updated.put(JSONObject().put("role", "assistant").put("content", answer))
+        while (updated.length() > 12) updated.remove(0)
+        prefs.edit().putString("ai_history", updated.toString()).apply()
+        respond(answer)
     }
 
     private fun requiresExternalActionConfirmation(step: Pair<String, String>): Boolean {
