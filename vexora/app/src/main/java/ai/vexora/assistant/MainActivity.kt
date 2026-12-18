@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.*
@@ -26,6 +28,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var mic: Button
     private val tr = Locale("tr", "TR")
     private var paused = false
+    private var continuousMode = false
+    private val listenHandler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("vexora_private", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,8 +62,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(heard)
         mic = Button(this).apply {
-            text = "🎙  KONUŞ"; textSize = 18f
-            setOnClickListener { listen() }
+            text = "🎙  SÜREKLİ DİNLEMEYİ BAŞLAT"; textSize = 16f
+            setOnClickListener { continuousMode = true; paused = false; listen() }
         }
         root.addView(mic, LinearLayout.LayoutParams(-1, 58))
         root.addView(Button(this).apply {
@@ -147,12 +151,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { status.text = "Komutunu anlıyorum…" }
-            override fun onError(error: Int) { status.text = "Ses algılanamadı. Tekrar deneyebilirsin."; mic.isEnabled = true }
+            override fun onError(error: Int) {
+                mic.isEnabled = true
+                if (continuousMode && !paused && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
+                    error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                    status.text = "Dinleme yeniden başlatılıyor…"
+                    listenHandler.postDelayed({ if (continuousMode && !paused) listen() }, 900)
+                } else {
+                    status.text = "Ses algılanamadı. Tekrar deneyebilirsin."
+                }
+            }
             override fun onResults(results: Bundle?) {
                 mic.isEnabled = true
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                 heard.text = "“$spoken”"
                 execute(spoken)
+                if (continuousMode && !paused) {
+                    status.text = "Komutunu yaptım. Dinlemeye devam ediyorum."
+                    listenHandler.postDelayed({ if (continuousMode && !paused) listen() }, 650)
+                }
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -174,9 +191,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val cmd = norm(raw).removePrefix("hey vexora ").removePrefix("vexora ")
         if (cmd in listOf("dur", "islemi durdur", "iptal", "vazgec")) {
             paused = true
+            continuousMode = false
+            listenHandler.removeCallbacksAndMessages(null)
             recognizer?.cancel()
             tts.stop()
-            status.text = "Durdurdum. Devam etmek için VEXORA devam et de."
+            status.text = "Durdurdum. Yeniden başlatmak için sürekli dinlemeyi başlat."
             mic.isEnabled = true
             return
         }
@@ -287,6 +306,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        continuousMode = false
+        listenHandler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         if (::tts.isInitialized) tts.shutdown()
         super.onDestroy()
