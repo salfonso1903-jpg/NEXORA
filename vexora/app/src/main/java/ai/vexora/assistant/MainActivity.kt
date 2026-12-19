@@ -1043,6 +1043,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             .put("contact", request.contact)
             .put("message", request.message)
             .put("channel", request.channel)
+            .put("requestSend", request.requestSend)
             .toString()
 
         if (request.channel == "sms") {
@@ -1113,6 +1114,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val request = runCatching { JSONObject(payload) }.getOrNull()
         val contact = request?.optString("contact")?.trim().orEmpty()
         val message = request?.optString("message")?.trim().orEmpty()
+        val shouldSend = requestSend || request?.optBoolean("requestSend", false) == true
         if (contact.isBlank() || message.isBlank()) {
             onComplete("WhatsApp taslağı için kişi ve mesaj bilgisi eksik.")
             return
@@ -1123,7 +1125,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             onComplete("Kişiyi bulmak için Rehber izni gerekiyor. İzin verirsen alıcı ve mesajı önce sana göstereceğim.")
             return
         }
-        openWhatsAppContactDraft(contact, message, requestSend, onComplete)
+        openWhatsAppContactDraft(contact, message, shouldSend, onComplete)
     }
 
     private fun openWhatsAppContactDraft(
