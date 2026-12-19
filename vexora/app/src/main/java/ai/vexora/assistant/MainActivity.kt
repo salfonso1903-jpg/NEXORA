@@ -2298,7 +2298,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 } else {
                     val typed = VexoraAccessibilityService.perform("type_text", query)
                     if (norm(typed).contains("metni yaz")) {
-                        respond("'$query' aramasını girdim. Sonuçlardan doğru hesabı veya içeriği sen seç.")
+                        val submitted = VexoraAccessibilityService.perform("submit_search", "")
+                        respond(if (norm(submitted).contains("gonderdim"))
+                            "'$query' aramasını gönderdim. Sonuçlardan doğru hesabı veya içeriği sen seç."
+                        else "'$query' metnini arama alanına girdim. $submitted")
                     } else {
                         respond("Arama alanını buldum ancak metni giremedim. $typed")
                     }
