@@ -785,15 +785,14 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // Screen text is shared with the remote model only after the user's
-        // explicit opt-in in VEXORA settings. The accessibility service blocks
-        // recognized banking/payment screens before returning any screen text.
-        val screenContext = if (prefs.getBoolean("share_screen_context", false)) {
+        // Never forward text from a locally detected financial screen.
+        // Other screen text is shared only after explicit opt-in in VEXORA settings.
+        val financialApp = VexoraAccessibilityService.isFinancialScreenActive()
+        val screenContext = if (!financialApp && prefs.getBoolean("share_screen_context", false)) {
             VexoraAccessibilityService.perform("read_screen", "")
                 .orEmpty()
                 .take(2500)
         } else ""
-        val financialApp = false
 
         val prompt = buildString {
             append("KULLANICININ ASIL GÖREVİ: ")
@@ -921,10 +920,13 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             "baska hesaba para", "hesabimdan para", "odeme yap",
             "fatura ode", "kredi karti borcu ode", "kart borcu ode"
         )
-        val moneyContext = listOf("para", "hesap", "banka", "tl", "lira", "euro", "dolar")
-            .any { request.contains(it) }
-        val moneyAction = listOf("gonder", "yolla", "aktar", "transfer", "ode")
-            .any { request.contains(it) }
+        val moneyContext = listOf(
+            "para", "hesap", "banka", "tl", "lira", "euro", "dolar",
+            "iban", "fast", "eft", "swift", "kart", "fatura", "bakiye"
+        ).any { request.contains(it) }
+        val moneyAction = listOf(
+            "gonder", "yolla", "aktar", "transfer", "ode", "at", "yatir", "cek"
+        ).any { request.contains(it) }
         return phrases.any { request.contains(norm(it)) } || (moneyContext && moneyAction)
     }
 
