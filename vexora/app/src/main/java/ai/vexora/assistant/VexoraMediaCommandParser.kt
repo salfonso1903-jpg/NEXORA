@@ -99,9 +99,9 @@ internal object VexoraMediaCommandParser {
         if (app !in mediaApps) return null
 
         var command = normalize(raw)
-            .replace(Regex("""^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"""), "")
-            .replace(Regex("""^(lutfen|bana|simdi|su|bu)\\s+"""), "")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""^(hey\s+)?(vexora|veksora)\s*[,;:]?\s*"""), "")
+            .replace(Regex("""^(lutfen|bana|simdi|su|bu)\s+"""), "")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
         val firstResultPhrases = listOf(
