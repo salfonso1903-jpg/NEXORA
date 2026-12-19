@@ -34,6 +34,17 @@ class VexoraMessageCommandParserTest {
         assertEquals("whatsapp", parsed?.channel)
     }
 
+    @Test fun recognizesTheGenericRecipientFollowUp() {
+        assertTrue(VexoraMessageCommandParser.isRecipientPromptRequest("Şu kişiye mesaj gönder"))
+        assertTrue(VexoraMessageCommandParser.isRecipientPromptRequest("WhatsApp'ta şu kişiye mesaj gönder"))
+        assertTrue(VexoraMessageCommandParser.isRecipientPromptRequest("Birine mesaj at"))
+    }
+
+    @Test fun rejectsGenericPronounAsAContactName() {
+        assertEquals(null, VexoraMessageCommandParser.parse("Şu kişiye mesaj gönder"))
+        assertEquals(null, VexoraMessageCommandParser.parse("Bu kişiye mesaj at"))
+    }
+
     @Test fun rejectsMissingRecipient() {
         assertEquals(null, VexoraMessageCommandParser.parse("mesaj gönder: Merhaba"))
     }
