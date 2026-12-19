@@ -738,44 +738,61 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun searchInsideInstalledApp(appName: String, query: String) {
         if (query.isBlank()) {
-            respond("${appName} içinde ne arayayım?")
+            respond("$appName içinde ne arayayım?")
             return
         }
         if (!VexoraAccessibilityService.isActive()) {
             if (launchApp(appName, announce = false)) {
-                respond("${appName} uygulamasını açtım. Uygulama içinde otomatik arama için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
-            } else respond("${appName} uygulamasını bulamadım.")
+                respond("$appName uygulamasını açtım. Uygulama içi arama için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            } else respond("$appName uygulamasını bulamadım.")
             return
         }
-        if (!launchApp(appName, announce = false)) {
-            respond("${appName} uygulamasını bulamadım.")
+        val packageId = appPackageFor(appName)
+        val alreadyOpen = packageId != null && VexoraAccessibilityService.isForegroundPackage(packageId)
+        if (!alreadyOpen && !launchApp(appName, announce = false)) {
+            respond("$appName uygulamasını bulamadım.")
             return
         }
         listenHandler.postDelayed({
-            val candidates = listOf("Ara", "Search", "Bul", "Keşfet", "Explore", "Search tab")
-            val clicked = candidates.firstNotNullOfOrNull { label ->
-                VexoraAccessibilityService.perform("tap_text", label)
-                    .takeIf { norm(it).contains("dokundum") }
-            }
-            listenHandler.postDelayed({
-                val field = listOf("Ara", "Search", "Search here", "Arama")
+            val focused = VexoraAccessibilityService.perform("focus_search_field", "")
+            if (!norm(focused).contains("odakland")) {
+                val openedSearch = listOf("Ara", "Search", "Keşfet", "Explore", "Bul")
                     .firstNotNullOfOrNull { label ->
                         VexoraAccessibilityService.perform("tap_text", label)
                             .takeIf { norm(it).contains("dokundum") }
                     }
-                listenHandler.postDelayed({
-                    val typed = VexoraAccessibilityService.perform("type_text", query)
-                    if (norm(typed).contains("metni yaz")) {
-                        listenHandler.postDelayed({
-                            val screen = VexoraAccessibilityService.perform("read_screen", "")
-                            respond("${appName} içinde '${query}' aramasını yaptım. Sonuçları kontrol et. ${screen.take(350)}")
-                        }, 1100L)
-                    } else {
-                        respond("${appName} arama alanına yazamadım. ${typed}")
+                if (openedSearch == null) {
+                    respond("$appName içinde arama alanını bulamadım. Ekrandaki arama simgesini açıp tekrar söyle.")
+                    return@postDelayed
+                }
+            }
+            listenHandler.postDelayed({
+                var focus = VexoraAccessibilityService.perform("focus_search_field", "")
+                if (!norm(focus).contains("odakland")) {
+                    val clickedField = listOf("Ara", "Search", "Arama", "Search here")
+                        .firstNotNullOfOrNull { label ->
+                            VexoraAccessibilityService.perform("tap_text", label)
+                                .takeIf { norm(it).contains("dokundum") }
+                        }
+                    if (clickedField != null) {
+                        focus = VexoraAccessibilityService.perform("focus_search_field", "")
                     }
-                }, if (field == null) 500L else 250L)
-            }, 650L)
-        }, 1200L)
+                }
+                if (!norm(focus).contains("odakland") && !norm(focus).contains("hazir")) {
+                    respond("$appName arama kutusunu etkinleştiremedim: $focus")
+                    return@postDelayed
+                }
+                val typed = VexoraAccessibilityService.perform("type_text", query)
+                if (norm(typed).contains("metni yaz")) {
+                    listenHandler.postDelayed({
+                        val screen = VexoraAccessibilityService.perform("read_screen", "")
+                        respond("$appName içinde '$query' aramasını girdim. Sonuçları kontrol et. ${screen.take(350)}")
+                    }, 1100L)
+                } else {
+                    respond("$appName arama alanına yazamadım: $typed")
+                }
+            }, 500L)
+        }, if (alreadyOpen) 150L else 1200L)
     }
 
     private fun appPackageFor(appName: String): String? = when (norm(appName)) {
@@ -1279,7 +1296,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 "open_app", "home", "volume_up", "volume_down", "media_play", "media_pause",
                 "media_next", "media_previous", "dial", "set_alarm", "whatsapp_draft",
                 "back", "recents", "notifications", "quick_settings",
-                "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text"
+                "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text", "focus_search_field"
             )
             if (action !in allowedActions) {
                 finishAppAgentTask(originalTask, history, combineAgentFeedback(
@@ -1702,7 +1719,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             "whatsapp_draft" -> "WhatsApp paylaşımı kullanıcı tarafından seçilmelidir."
             "back", "home", "recents", "notifications", "quick_settings",
-            "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text" ->
+            "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text", "focus_search_field" ->
                 VexoraAccessibilityService.perform(action, value)
             else -> null
         }
