@@ -519,6 +519,263 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_CAPTURE_PHOTO, REQUEST_CAPTURE_VIDEO -> finishCameraCapture(resultCode)
+            REQUEST_PICK_SHARE_MEDIA -> {
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                val target = pendingMediaShareTarget
+                pendingMediaShareTarget = null
+                if (uri == null) {
+                    respond("Medya seçimi iptal edildi; hiçbir şey paylaşılmadı.")
+                } else {
+                    val mime = contentResolver.getType(uri)
+                        ?: if (data?.type?.startsWith("video/") == true) "video/*" else "image/*"
+                    shareSelectedMedia(uri, mime, target)
+                }
+            }
+        }
+    }
+
+    private fun createCaptureOutput(isVideo: Boolean): Uri? {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME,
+                "VEXORA_\${System.currentTimeMillis()}.\${if (isVideo) "mp4" else "jpg"}")
+            put(MediaStore.MediaColumns.MIME_TYPE, if (isVideo) "video/mp4" else "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    if (isVideo) Environment.DIRECTORY_MOVIES + "/VEXORA"
+                    else Environment.DIRECTORY_PICTURES + "/VEXORA"
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        return runCatching { contentResolver.insert(collection, values) }.getOrNull()
+    }
+
+    private fun openCameraCapture(isVideo: Boolean, shareTarget: String? = null) {
+        val output = createCaptureOutput(isVideo)
+        if (output == null) {
+            respond("Kamera için Galeri alanında kayıt yeri oluşturamadım.")
+            return
+        }
+        val intent = Intent(
+            if (isVideo) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE
+        ).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, output)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (isVideo) {
+                putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            }
+        }
+        val handler = intent.resolveActivity(packageManager)
+        if (handler == null) {
+            runCatching { contentResolver.delete(output, null, null) }
+            respond("Bu telefonda uyumlu kamera uygulaması bulamadım.")
+            return
+        }
+
+        captureOutputUri = output
+        captureIsVideo = isVideo
+        shareAfterCapture = !shareTarget.isNullOrBlank()
+        pendingMediaShareTarget = shareTarget
+        runCatching {
+            grantUriPermission(
+                handler.packageName,
+                output,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            startActivityForResult(
+                intent,
+                if (isVideo) REQUEST_CAPTURE_VIDEO else REQUEST_CAPTURE_PHOTO
+            )
+            respond(
+                if (isVideo) "Video kamerasını açtım. Kaydı başlatıp bitirdiğinde video VEXORA albümüne kaydedilecek."
+                else "Fotoğraf kamerasını açtım. Deklanşöre bastığında fotoğraf VEXORA albümüne kaydedilecek."
+            )
+        }.onFailure {
+            captureOutputUri = null
+            shareAfterCapture = false
+            pendingMediaShareTarget = null
+            runCatching { contentResolver.delete(output, null, null) }
+            respond("Kamera açılamadı: \${it.message ?: "bilinmeyen hata"}")
+        }
+    }
+
+    private fun finishCameraCapture(resultCode: Int) {
+        val uri = captureOutputUri
+        val wasVideo = captureIsVideo
+        val share = shareAfterCapture
+        val target = pendingMediaShareTarget
+        captureOutputUri = null
+        captureIsVideo = false
+        shareAfterCapture = false
+        pendingMediaShareTarget = null
+
+        if (uri == null || resultCode != Activity.RESULT_OK) {
+            if (uri != null) runCatching { contentResolver.delete(uri, null, null) }
+            respond("Kamera işlemi tamamlanmadı veya iptal edildi. Medya paylaşılmadı.")
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching {
+                val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(uri, values, null, null)
+            }
+        }
+        val fileSize = runCatching {
+            contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        }.getOrDefault(-1L)
+        if (fileSize <= 0L) {
+            respond("Kamera sonucu döndü ancak dosyanın kaydedildiğini doğrulayamadım. Galeri uygulamasından kontrol et.")
+            return
+        }
+
+        if (share) {
+            shareSelectedMedia(uri, if (wasVideo) "video/mp4" else "image/jpeg", target)
+        } else {
+            respond(if (wasVideo) "Videoyu VEXORA albümüne kaydettim."
+                else "Fotoğrafı VEXORA albümüne kaydettim.")
+        }
+    }
+
+    private fun openMediaPickerForShare(mimeType: String, target: String? = null) {
+        pendingMediaShareTarget = target
+        val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = mimeType
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(
+                Intent.createChooser(picker, if (mimeType.startsWith("video/")) "Paylaşılacak videoyu seç" else "Paylaşılacak fotoğrafı seç"),
+                REQUEST_PICK_SHARE_MEDIA
+            )
+        } catch (_: Exception) {
+            pendingMediaShareTarget = null
+            respond("Fotoğraf/video seçicisi açılamadı.")
+        }
+    }
+
+    private fun shareSelectedMedia(uri: Uri, mimeType: String, requestedTarget: String?) {
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(contentResolver, "VEXORA medya", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val packages = mapOf(
+            "whatsapp" to listOf("com.whatsapp", "com.whatsapp.w4b"),
+            "instagram" to listOf("com.instagram.android"),
+            "telegram" to listOf("org.telegram.messenger"),
+            "facebook" to listOf("com.facebook.katana"),
+            "messenger" to listOf("com.facebook.orca"),
+            "tiktok" to listOf("com.zhiliaoapp.musically"),
+            "gmail" to listOf("com.google.android.gm")
+        )
+        val targetPackage = packages[requestedTarget?.let { norm(it) }]?.firstOrNull { pkg ->
+            runCatching {
+                val targeted = Intent(share).setPackage(pkg)
+                targeted.resolveActivity(packageManager) != null
+            }.getOrDefault(false)
+        }
+        try {
+            if (targetPackage != null) {
+                startActivity(Intent(share).setPackage(targetPackage))
+                respond("\${requestedTarget} açıldı. Gönderiyi, hikâyeyi veya durumu seçip son Paylaş/Gönder onayını sen ver.")
+            } else {
+                startActivity(Intent.createChooser(share, "Fotoğraf/video paylaş"))
+                respond("Paylaşım menüsünü açtım. Uygulamayı ve alıcıyı seç; son Gönder/Paylaş onayı sende.")
+            }
+        } catch (_: Exception) {
+            respond("Paylaşım ekranı açılamadı. Galeriden medyayı seçip uygulamanın Paylaş menüsünü kullanabilirsin.")
+        }
+    }
+
+    private fun openGalleryPicker(video: Boolean) {
+        val picker = Intent(Intent.ACTION_PICK).apply {
+            type = if (video) "video/*" else "image/*"
+        }
+        runCatching { startActivity(picker) }
+            .onFailure { respond("Galeri açılamadı. Fotoğraflar uygulamasının yüklü olduğundan emin ol.") }
+    }
+
+    private fun googleSearch(query: String, sayLabel: String = "Google") {
+        if (query.isBlank()) {
+            awaitingGoogleSearchChoice = true
+            respond("Ne aramamı istersin?")
+            return
+        }
+        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            respond("\${sayLabel} aramasını açtım: $query. Sonuçlardan uygun bağlantıyı seçebilirsin.")
+        }.onFailure { respond("Arama ekranı açılamadı.") }
+    }
+
+    private fun searchInsideInstalledApp(appName: String, query: String) {
+        if (query.isBlank()) {
+            respond("\${appName} içinde ne arayayım?")
+            return
+        }
+        if (!VexoraAccessibilityService.isActive()) {
+            if (launchApp(appName, announce = false)) {
+                respond("\${appName} uygulamasını açtım. Uygulama içinde otomatik arama için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            } else respond("\${appName} uygulamasını bulamadım.")
+            return
+        }
+        if (!launchApp(appName, announce = false)) {
+            respond("\${appName} uygulamasını bulamadım.")
+            return
+        }
+        listenHandler.postDelayed({
+            val candidates = listOf("Ara", "Search", "Bul", "Keşfet", "Explore", "Search tab")
+            val clicked = candidates.firstNotNullOfOrNull { label ->
+                VexoraAccessibilityService.perform("tap_text", label)
+                    .takeIf { norm(it).contains("dokundum") }
+            }
+            if (clicked == null && !VexoraAccessibilityService.isForegroundPackage(appPackageFor(appName).orEmpty())) {
+                respond("\${appName} arama ekranına geçemedim. Uygulamanın arama sekmesini açıp komutu tekrar söyle.")
+                return@postDelayed
+            }
+            listenHandler.postDelayed({
+                val field = listOf("Ara", "Search", "Search here", "Arama")
+                    .firstNotNullOfOrNull { label ->
+                        VexoraAccessibilityService.perform("tap_text", label)
+                            .takeIf { norm(it).contains("dokundum") }
+                    }
+                listenHandler.postDelayed({
+                    val typed = VexoraAccessibilityService.perform("type_text", query)
+                    if (norm(typed).contains("metni yaz")) {
+                        listenHandler.postDelayed({
+                            val screen = VexoraAccessibilityService.perform("read_screen", "")
+                            respond("\${appName} içinde '\${query}' aramasını yaptım. Sonuçları kontrol et. \${screen.take(350)}")
+                        }, 1100L)
+                    } else {
+                        respond("\${appName} arama alanına yazamadım. \${typed}")
+                    }
+                }, if (field == null) 500L else 250L)
+            }, 650L)
+        }, 1200L)
+    }
+
+    private fun appPackageFor(appName: String): String? = when (norm(appName)) {
+        "whatsapp" -> "com.whatsapp"
+        "instagram" -> "com.instagram.android"
+        "youtube" -> "com.google.android.youtube"
+        "tiktok" -> "com.zhiliaoapp.musically"
+        "telegram" -> "org.telegram.messenger"
+        "facebook" -> "com.facebook.katana"
+        "messenger" -> "com.facebook.orca"
+        "chrome", "google chrome" -> "com.android.chrome"
+        else -> null
+    }
+
     private fun showAiSettings() {
         val enabled = prefs.getBoolean("cloud_ai_enabled", false)
         android.app.AlertDialog.Builder(this)
