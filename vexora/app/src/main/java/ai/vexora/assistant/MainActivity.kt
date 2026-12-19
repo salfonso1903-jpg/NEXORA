@@ -636,6 +636,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val command = VexoraCommandRules.normalize(userText)
             .removePrefix("hey vexora ").removePrefix("hey veksora ")
             .removePrefix("vexora ").removePrefix("veksora ").trim()
+        val callPhrase = userText.trim().replace(Regex("(?i)^(hey\\s+)?vexora\\s+"), "")
+        val namedCallTarget = Regex("""(?i)^(.+?)['’](?:i|ı)\\s+ara$""")
+            .find(callPhrase)?.groupValues?.get(1)?.trim()
 
         fun openSystemPage(action: String, label: String): Boolean {
             return try {
@@ -820,6 +823,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             command.startsWith("alarm kur ") || command.startsWith("saat ") -> {
                 setAlarm(userText); return true
+            }
+            !namedCallTarget.isNullOrBlank() -> {
+                openContactCallScreen(namedCallTarget) { respond(it) }
+                return true
             }
             command.startsWith("ara ") || command.startsWith("telefon et ") || command.startsWith("numarayi ara ") -> {
                 val target = when {
