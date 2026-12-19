@@ -156,6 +156,29 @@ class VexoraAccessibilityService : AccessibilityService() {
         else "Ekranda gördüklerim: " + lines.joinToString(". ").take(2500)
     }
 
+    /**
+     * Local-only confirmation aid. Unlike readScreen(), this may include ordinary
+     * editable message fields so an explicitly confirmed message can be verified
+     * before tapping Send. Credential fields, numeric-code lines and finance screens
+     * remain excluded. This action is never included in remote AI screen context.
+     */
+    private fun readScreenForLocalVerification(): String {
+        val root = currentRoot() ?: return "Doğrulama için aktif ekran okunamadı."
+        if (isFinancialScreen(root)) return "Güvenlik için finans ekranında doğrulama yapılamaz."
+        val lines = nodes(root).asSequence()
+            .filter { it.isVisibleToUser && !isSensitiveField(it) }
+            .map {
+                it.text?.toString()?.trim().orEmpty()
+                    .ifBlank { it.contentDescription?.toString()?.trim().orEmpty() }
+            }
+            .filter { it.length > 1 && !VexoraSafetyRules.isSensitiveDisplayText(it) }
+            .distinct()
+            .take(60)
+            .toList()
+        return if (lines.isEmpty()) "Doğrulama için okunabilir metin bulunamadı."
+        else lines.joinToString(" • ").take(2500)
+    }
+
     private fun global(action: String): String {
         val actionId = when (action) {
             "back" -> GLOBAL_ACTION_BACK
@@ -202,6 +225,7 @@ class VexoraAccessibilityService : AccessibilityService() {
                 "scroll_down" -> scroll("down")
                 "scroll_up" -> scroll("up")
                 "read_screen" -> readScreen()
+                "read_screen_local" -> readScreenForLocalVerification()
                 else -> "Bu telefon işlemi henüz desteklenmiyor."
             }
     }
