@@ -27,9 +27,15 @@ class VexoraMessageCommandParserTest {
         assertFalse(parsed?.requestSend ?: true)
     }
 
-    @Test fun rejectsMissingRecipientOrMessage() {
+    @Test fun keepsRecipientWhenUserHasNotDictatedMessageYet() {
+        val parsed = VexoraMessageCommandParser.parse("WhatsApp'ta Davşan'a mesaj gönder")
+        assertEquals("Davşan", parsed?.contact)
+        assertEquals("", parsed?.message)
+        assertEquals("whatsapp", parsed?.channel)
+    }
+
+    @Test fun rejectsMissingRecipient() {
         assertEquals(null, VexoraMessageCommandParser.parse("mesaj gönder: Merhaba"))
-        assertEquals(null, VexoraMessageCommandParser.parse("Ahmet'e mesaj gönder"))
     }
 
     @Test fun detectsSmsChannel() {
