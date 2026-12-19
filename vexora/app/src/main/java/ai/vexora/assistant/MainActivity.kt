@@ -59,6 +59,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private var awaitingYouTubeChoice = false
     private var awaitingGoogleSearchChoice = false
     private var pendingWhatsAppRecipient: String? = null
+    private var awaitingWhatsAppContact = false
+    private var pendingWhatsAppChatContact: String? = null
     private var awaitingVideoDuration = false
     private var pendingVideoDurationShareTarget: String? = null
     private var captureOutputUri: Uri? = null
@@ -513,6 +515,22 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 openContactCallScreen(pending) { respond(it) }
             } else {
                 respond("Rehber izni verilmedi. Aramak için kişinin telefon numarasını söyleyebilirsin.")
+            }
+        }
+        if (requestCode == 24) {
+            val contact = pendingWhatsAppChatContact
+            pendingWhatsAppChatContact = null
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED &&
+                !contact.isNullOrBlank()) {
+                openWhatsAppChatForContact(contact) { result ->
+                    pendingWhatsAppRecipient = contact.takeIf { norm(result).contains("sohbetini actim") }
+                    respond(result)
+                }
+            } else {
+                awaitingWhatsAppContact = false
+                pendingWhatsAppRecipient = null
+                respond("Rehber izni verilmedi. WhatsApp'ta kişiyi kendin seçebilirsin.")
             }
         }
         if (requestCode == 21) {
@@ -1537,10 +1555,18 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
      * Example: "WhatsApp'a gir Ahmet'e mesaj at: Merhaba, nasılsın?"
      */
     private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
+        if (VexoraMessageCommandParser.isRecipientPromptRequest(raw)) {
+            awaitingWhatsAppContact = true
+            respond("WhatsApp mesajı için hangi kişiye yazayım? Kişinin adını söyle.")
+            return true
+        }
         val request = VexoraMessageCommandParser.parse(raw) ?: return false
         if (request.message.isBlank()) {
-            pendingWhatsAppRecipient = request.contact
-            openWhatsAppChatForContact(request.contact) { result -> respond(result) }
+            pendingWhatsAppRecipient = null
+            openWhatsAppChatForContact(request.contact) { result ->
+                pendingWhatsAppRecipient = request.contact.takeIf { norm(result).contains("sohbetini actim") }
+                respond(result)
+            }
             return true
         }
         val payload = JSONObject()
@@ -1634,8 +1660,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun openWhatsAppChatForContact(contact: String, onComplete: (String) -> Unit) {
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            onComplete("Rehber izni gerekiyor. İzin verince WhatsApp sohbetini açabilirim.")
-            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 22)
+            pendingWhatsAppChatContact = contact
+            onComplete("Rehber izni gerekiyor. İzin verince WhatsApp sohbetini açacağım.")
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 24)
             return
         }
         val projection = arrayOf(
@@ -1660,34 +1687,51 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             onComplete("Rehber okunamadı. WhatsApp'ta kişiyi kendin seçebilirsin.")
             return
         }
-        val match = matches.firstOrNull()
-        if (match == null) {
+        if (matches.isEmpty()) {
             onComplete("$contact adlı kişiyi rehberinde bulamadım. Kişi adını kontrol et.")
             return
         }
-        val digits = match.second.filter { it.isDigit() }
-        val international = when {
-            digits.startsWith("00") -> digits.drop(2)
-            digits.startsWith("90") -> digits
-            digits.startsWith("0") && digits.length >= 11 -> "9" + digits
-            digits.length == 10 -> "90$digits"
-            else -> digits
+
+        val exactMatches = matches.filter { norm(it.first) == norm(contact) }
+        val candidates = if (exactMatches.isNotEmpty()) exactMatches else matches
+
+        fun openChat(match: Pair<String, String>) {
+            val digits = match.second.filter { it.isDigit() }
+            val international = when {
+                digits.startsWith("00") -> digits.drop(2)
+                digits.startsWith("90") -> digits
+                digits.startsWith("0") && digits.length >= 11 -> "9" + digits
+                digits.length == 10 -> "90$digits"
+                else -> digits
+            }
+            if (international.length < 10) {
+                onComplete(match.first + " kişisinin numarası WhatsApp için uygun görünmüyor.")
+                return
+            }
+            val uri = Uri.parse("https://wa.me/$international")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+                else startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                onComplete(match.first + " sohbetini açtım. Ne yazmamı istediğini söyle.")
+            }.onFailure {
+                onComplete("WhatsApp sohbeti açılamadı. WhatsApp'ın yüklü olduğundan emin ol.")
+            }
         }
-        if (international.length < 10) {
-            onComplete(match.first + " kişisinin numarası WhatsApp için uygun görünmüyor.")
-            return
-        }
-        val uri = Uri.parse("https://wa.me/$international")
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-            setPackage("com.whatsapp")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching {
-            if (intent.resolveActivity(packageManager) != null) startActivity(intent)
-            else startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            onComplete(match.first + " sohbetini açtım. Ne yazmamı istediğini söyle.")
-        }.onFailure {
-            onComplete("WhatsApp sohbeti açılamadı. WhatsApp'ın yüklü olduğundan emin ol.")
+
+        if (candidates.size == 1) {
+            openChat(candidates.first())
+        } else {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("$contact için hangi kişiyi açayım?")
+                .setItems(candidates.map { it.first + " • " + it.second }.toTypedArray()) { _, which ->
+                    openChat(candidates[which])
+                }
+                .setNegativeButton("İptal") { _, _ -> onComplete("Kişi seçimini iptal ettin.") }
+                .show()
         }
     }
 
@@ -1990,6 +2034,26 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             respond("Gölge Modu kapatıldı.")
             return
         }
+        if (awaitingWhatsAppContact) {
+            val contact = raw.trim()
+                .replace(Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+                .trim().trimEnd('.', ',', '!', '?')
+                .replace(Regex("""['’](?:i|ı|yi|yı)$""", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (norm(contact) in setOf("iptal", "vazgec", "bosver", "dur")) {
+                awaitingWhatsAppContact = false
+                respond("WhatsApp mesaj isteğini iptal ettim.")
+            } else if (contact.isBlank() || norm(contact) in setOf("su kisi", "bu kisi", "birisi", "biri")) {
+                respond("Kişinin adını söyle. İptal etmek için 'iptal' diyebilirsin.")
+            } else {
+                awaitingWhatsAppContact = false
+                openWhatsAppChatForContact(contact) { result ->
+                    pendingWhatsAppRecipient = contact.takeIf { norm(result).contains("sohbetini actim") }
+                    respond(result)
+                }
+            }
+            return
+        }
         if (pendingWhatsAppRecipient != null) {
             val message = raw.trim().replace(
                 Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), ""
@@ -2051,6 +2115,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleForegroundResultCommand(raw)) return
         if (tryHandleForegroundMediaCommand(raw)) return
         if (tryHandleInstagramSearch(raw)) return
@@ -2059,7 +2124,6 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         if (tryHandleSocialContentNavigation(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
         if (handleMediaDeviceCommand(raw)) return
-        if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
         if (runOfflineAssistant(raw)) return
         // Shadow Mode is applied to AI-proposed external actions inside runAppAgentStep.
