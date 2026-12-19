@@ -265,7 +265,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         (value * resources.displayMetrics.density).toInt()
 
     private var pendingOwnerCommand: String? = null
-    private var pendingWhatsAppDraft: Pair<String, String>? = null
+    private var pendingWhatsAppDraft: Triple<String, String, Boolean>? = null
 
     private fun authenticateOwnerForCommand(command: String) {
         pendingOwnerCommand = command
@@ -441,7 +441,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val pending = pendingWhatsAppDraft
             pendingWhatsAppDraft = null
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && pending != null) {
-                openWhatsAppContactDraft(pending.first, pending.second) { respond(it) }
+                openWhatsAppContactDraft(pending.first, pending.second, pending.third) { respond(it) }
             } else {
                 respond("Rehber izni verilmedi. WhatsApp paylaşım ekranında kişiyi kendin seçebilirsin.")
             }
@@ -1038,65 +1038,78 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
      * Example: "WhatsApp'a gir Ahmet'e mesaj at: Merhaba, nasılsın?"
      */
     private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
-        val normalized = norm(raw)
-        val looksLikeWhatsAppMessage = normalized.contains("whatsapp") &&
-            Regex("""mesaj\s+(at|gonder|yaz)""").containsMatchIn(normalized)
-        if (!looksLikeWhatsAppMessage) return false
+        val request = VexoraMessageCommandParser.parse(raw) ?: return false
+        val payload = JSONObject()
+            .put("contact", request.contact)
+            .put("message", request.message)
+            .put("channel", request.channel)
+            .toString()
 
-        val pattern = Regex(
-            """whatsapp(?:['’](?:a|ta|tan|dan)|a|ta|tan|dan)?\s+(?:uygulamasina\s+)?(?:gir\s*,?\s*)?(.+?)\s+mesaj\s+(?:at|gönder|gonder)\s*[:,]?\s*(.+)$""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        val match = pattern.find(raw)
-        if (match == null) {
-            val messageText = Regex("""(?:mesaj|şunu yaz|sunu yaz)\s*[:,]?\s*(.+)$""", RegexOption.IGNORE_CASE)
-                .find(raw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            try {
-                if (messageText.isNotBlank()) {
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, messageText)
-                        setPackage("com.whatsapp")
-                    }
-                    startActivity(Intent.createChooser(share, "WhatsApp'ta kişiyi seç"))
-                    respond("WhatsApp paylaşım ekranını açtım. Alıcıyı seçip mesajı sen gönder.")
-                } else if (!launchApp("whatsapp", announce = false)) {
-                    respond("WhatsApp yüklü görünmüyor.")
-                } else {
-                    respond("WhatsApp'ı açtım. Mesaj göndereceğin kişiyi seç. Kişi seçme ve gönderme işlemini sen tamamlamalısın.")
-                }
-            } catch (_: Exception) {
-                respond("WhatsApp açılamadı. Kontrol edip tekrar dene.")
-            }
+        if (request.channel == "sms") {
+            openSmsDraftForContact(request.contact, request.message) { respond(it) }
             return true
         }
-        var contact = match.groupValues[1].trim().trim(',', ':', ';', ' ')
-        contact = contact.replace(Regex("""['’](?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
-        var message = match.groupValues[2].trim()
-        message = message.replace(
-            Regex("""^(?:şunu yaz|sunu yaz|şöyle yaz|soyle yaz|mesaj olarak)\s*[:,]?\s*""", RegexOption.IGNORE_CASE),
-            ""
-        ).trim()
-        val normalizedContact = norm(contact)
-        if (contact.isBlank() || normalizedContact in setOf("su kisi", "su kisiye", "bu kisi", "bu kisiye", "birine", "kisi")) {
-            respond("Hangi kişiye mesaj atacağımı belirt. Örneğin: WhatsApp'a gir Ahmet'e mesaj at: Merhaba.")
-            return true
-        }
-        if (message.isBlank()) {
-            respond("Mesaj metni eksik. Mesajı da söylemelisin.")
-            return true
-        }
-        val payload = JSONObject().put("contact", contact).put("message", message).toString()
+
         val step = "whatsapp_draft" to payload
         if (prefs.getBoolean("shadow_mode", false)) {
-            showShadowPlan("WhatsApp mesaj taslağı hazırlanacak. Henüz mesaj gönderilmeyecek.", listOf(step))
+            showShadowPlan(
+                if (request.requestSend) "WhatsApp mesajı hazırlanacak; alıcı ve metin onayından sonra gönderim denenecek."
+                else "WhatsApp mesaj taslağı hazırlanacak.",
+                listOf(step)
+            )
         } else {
-            prepareWhatsAppDraft(payload) { feedback -> respond(feedback) }
+            prepareWhatsAppDraft(payload, { feedback -> respond(feedback) }, request.requestSend)
         }
         return true
     }
 
-    private fun prepareWhatsAppDraft(payload: String, onComplete: (String) -> Unit) {
+    private fun openSmsDraftForContact(contact: String, message: String, onComplete: (String) -> Unit) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            onComplete("SMS için rehber izni gerekiyor. İzin verip komutu yeniden söyle; mesajı göndermeden önce kontrol et.")
+            return
+        }
+        try {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val matches = mutableListOf<Pair<String, String>>()
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex).orEmpty()
+                    val number = cursor.getString(numberIndex).orEmpty()
+                    if (norm(name) == norm(contact) || norm(name).contains(norm(contact))) {
+                        if (number.isNotBlank() && matches.none { it.second == number }) matches.add(name to number)
+                    }
+                }
+            }
+            if (matches.isEmpty()) {
+                onComplete("$contact kişisini rehberde bulamadım; SMS taslağını açmadım.")
+                return
+            }
+            fun open(match: Pair<String, String>) {
+                val uri = Uri.parse("smsto:" + Uri.encode(match.second))
+                startActivity(Intent(Intent.ACTION_SENDTO, uri).putExtra("sms_body", message))
+                onComplete("${match.first} için SMS taslağını açtım. Alıcıyı ve metni kontrol edip Gönder'e sen bas.")
+            }
+            if (matches.size == 1) open(matches.first())
+            else android.app.AlertDialog.Builder(this)
+                .setTitle("$contact için kişiyi seç")
+                .setItems(matches.map { it.first + " • " + it.second }.toTypedArray()) { _, which -> open(matches[which]) }
+                .setNegativeButton("İptal", null)
+                .show()
+        } catch (_: Exception) {
+            onComplete("SMS taslağı açılamadı. Kişiyi Mesajlar uygulamasında kendin seçebilirsin.")
+        }
+    }
+
+    private fun prepareWhatsAppDraft(
+        payload: String,
+        onComplete: (String) -> Unit,
+        requestSend: Boolean = false
+    ) {
         val request = runCatching { JSONObject(payload) }.getOrNull()
         val contact = request?.optString("contact")?.trim().orEmpty()
         val message = request?.optString("message")?.trim().orEmpty()
@@ -1105,15 +1118,20 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            pendingWhatsAppDraft = contact to message
+            pendingWhatsAppDraft = Triple(contact, message, requestSend)
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 22)
-            onComplete("Kişiyi rehberinde bulabilmem için Rehber izni gerekiyor. İzin verdiğinde WhatsApp sohbet bağlantısını açacağım; mesajı göndermeden önce sen kontrol edeceksin.")
+            onComplete("Kişiyi bulmak için Rehber izni gerekiyor. İzin verirsen alıcı ve mesajı önce sana göstereceğim.")
             return
         }
-        openWhatsAppContactDraft(contact, message, onComplete)
+        openWhatsAppContactDraft(contact, message, requestSend, onComplete)
     }
 
-    private fun openWhatsAppContactDraft(contact: String, message: String, onComplete: (String) -> Unit) {
+    private fun openWhatsAppContactDraft(
+        contact: String,
+        message: String,
+        requestSend: Boolean,
+        onComplete: (String) -> Unit
+    ) {
         data class ContactMatch(val name: String, val number: String)
         val matches = mutableListOf<ContactMatch>()
         try {
@@ -1143,16 +1161,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (matches.isEmpty()) {
-            onComplete("$contact adlı kişiyi rehberinde bulamadım. WhatsApp'ta kişiyi kendin seçebilirsin.")
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, message)
-                setPackage("com.whatsapp")
-            }
-            runCatching { startActivity(Intent.createChooser(share, "WhatsApp'ta kişiyi seç")) }
+            onComplete("$contact adlı kişiyi rehberinde bulamadım; yanlış kişiye göndermemek için mesajı açmadım.")
             return
         }
-        fun open(match: ContactMatch) {
+
+        fun launchVerifiedDraft(match: ContactMatch) {
             val digits = match.number.filter { it.isDigit() }
             val international = when {
                 digits.startsWith("00") -> digits.drop(2)
@@ -1174,20 +1187,56 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 if (intent.resolveActivity(packageManager) == null) {
                     startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else startActivity(intent)
-                onComplete("${match.name} için WhatsApp sohbetini ve mesaj taslağını açtım. Göndermeden önce alıcıyı ve metni kontrol edip Gönder'e sen bas.")
+
+                if (!requestSend) {
+                    onComplete("${match.name} için WhatsApp taslağını açtım. Göndermek için ekrandaki Gönder düğmesine sen bas.")
+                    return
+                }
+
+                listenHandler.postDelayed({
+                    if (!VexoraAccessibilityService.isActive()) {
+                        onComplete("WhatsApp taslağı açıldı ancak otomatik gönderim için VEXORA telefon kontrolü etkin değil. Mesajı kontrol edip Gönder'e sen bas.")
+                        return@postDelayed
+                    }
+                    val screen = VexoraAccessibilityService.perform("read_screen", "")
+                    val visible = norm(screen)
+                    val recipientVisible = visible.contains(norm(match.name))
+                    val messageVisible = visible.contains(norm(message))
+                    if (!recipientVisible || !messageVisible) {
+                        onComplete("Güvenlik için göndermedim: WhatsApp ekranında alıcıyı ve mesaj metnini birlikte doğrulayamadım. Lütfen kontrol edip kendin gönder.")
+                        return@postDelayed
+                    }
+                    val firstTry = VexoraAccessibilityService.perform("tap_text", "Gönder")
+                    val sendResult = if (norm(firstTry).contains("dokundum")) firstTry
+                    else VexoraAccessibilityService.perform("tap_text", "Send")
+                    if (norm(sendResult).contains("dokundum")) {
+                        onComplete("${match.name} sohbetinde doğruladığım mesaj için Gönder düğmesine bastım. WhatsApp'taki son gönderim durumunu kontrol et.")
+                    } else {
+                        onComplete("Alıcı ve mesajı doğruladım ama WhatsApp'ın Gönder düğmesine erişemedim. Mesaj taslağı açık; kendin gönderebilirsin.")
+                    }
+                }, 1600L)
             } catch (_: Exception) {
                 onComplete("WhatsApp sohbeti açılamadı. Mesaj taslağı: $message")
             }
         }
-        if (matches.size == 1) {
-            open(matches.first())
-        } else {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("$contact için birden fazla kişi bulundu")
-                .setItems(matches.map { "\${it.name} • \${it.number}" }.toTypedArray()) { _, which -> open(matches[which]) }
-                .setNegativeButton("İptal", null)
-                .show()
+
+        fun open(match: ContactMatch) {
+            if (requestSend) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Mesaj gönderme onayı")
+                    .setMessage("Alıcı: ${match.name}\n\nMesaj: $message\n\nOnaylarsan VEXORA WhatsApp ekranında alıcıyı ve mesajı doğrulamayı deneyecek; eşleşme olmazsa göndermeyecek.")
+                    .setPositiveButton("Bu mesajı gönder") { _, _ -> launchVerifiedDraft(match) }
+                    .setNegativeButton("İptal") { _, _ -> onComplete("Mesaj gönderme isteğini iptal ettin. Hiçbir mesaj gönderilmedi.") }
+                    .show()
+            } else launchVerifiedDraft(match)
         }
+
+        if (matches.size == 1) open(matches.first())
+        else android.app.AlertDialog.Builder(this)
+            .setTitle("$contact için birden fazla kişi bulundu")
+            .setItems(matches.map { "${it.name} • ${it.number}" }.toTypedArray()) { _, which -> open(matches[which]) }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     private fun executeAiAction(action: String, value: String): String? {
