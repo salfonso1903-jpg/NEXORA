@@ -1300,7 +1300,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 "open_app", "home", "volume_up", "volume_down", "media_play", "media_pause",
                 "media_next", "media_previous", "dial", "set_alarm", "whatsapp_draft",
                 "back", "recents", "notifications", "quick_settings",
-                "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text", "focus_search_field"
+                "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text", "focus_search_field",
+                "google_search", "read_notifications", "capture_photo", "capture_video",
+                "open_gallery", "share_media"
             )
             if (action !in allowedActions) {
                 finishAppAgentTask(originalTask, history, combineAgentFeedback(
@@ -1354,7 +1356,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
 
             if (prefs.getBoolean("shadow_mode", false) ||
-                requiresExternalActionConfirmation(step) || action == "whatsapp_draft") {
+                requiresExternalActionConfirmation(step) || action == "whatsapp_draft" || action == "share_media") {
                 showAgentStepConfirmation(reply, step, performStep) {
                     finishAppAgentTask(originalTask, history, combineAgentFeedback(
                         "İşlem kullanıcı tarafından iptal edildi.", completedActions
@@ -1722,6 +1724,30 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             "dial" -> dial(value, announce = false) ?: "Arama ekranını açamadım."
             "set_alarm" -> setAlarm("alarm kur $value", announce = false) ?: "Alarm ekranını açamadım."
             "whatsapp_draft" -> "WhatsApp paylaşımı kullanıcı tarafından seçilmelidir."
+            "google_search" -> { googleSearch(value); "Google aramasını açtım." }
+            "read_notifications" -> {
+                val raw = getSharedPreferences("vexora_notifications", MODE_PRIVATE).getString("recent", "[]")
+                val items = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+                val summary = (0 until minOf(items.length(), 8)).mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    listOf(item.optString("title").take(100), item.optString("text").take(180))
+                        .filter { it.isNotBlank() }.joinToString(": ").takeIf { it.isNotBlank() }
+                }
+                if (summary.isEmpty()) "Okunabilir bildirim yok. Bildirim erişimini Android ayarlarından aç."
+                else "Son bildirimler: " + summary.joinToString(". ")
+            }
+            "capture_photo" -> { openCameraCapture(isVideo = false); "Fotoğraf kamerasını açtım." }
+            "capture_video" -> {
+                val seconds = value.toIntOrNull()?.coerceIn(1, 180) ?: 30
+                openCameraCapture(isVideo = true, durationLimitSeconds = seconds)
+                "$seconds saniyelik video kamerasını açtım."
+            }
+            "open_gallery" -> { openGalleryPicker(video = value.equals("video", true)); "Galeri seçicisini açtım." }
+            "share_media" -> {
+                val mime = if (value.contains("video", true)) "video/*" else "image/*"
+                openMediaPickerForShare(mime)
+                "Paylaşılacak medyayı seçmen için galeri seçicisini açtım."
+            }
             "back", "home", "recents", "notifications", "quick_settings",
             "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text", "focus_search_field" ->
                 VexoraAccessibilityService.perform(action, value)
