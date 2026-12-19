@@ -146,6 +146,87 @@ class VexoraAccessibilityService : AccessibilityService() {
         return "'$query' bulundu ancak Android dokunma işlemini kabul etmedi."
     }
 
+    /**
+     * Opens the first visible result card in the current app. Used only after an
+     * explicit "open the first/top result" request or a media-play request.
+     */
+    private fun clickFirstSearchResult(): String {
+        val root = currentRoot() ?: return "Arama sonuçlarını okuyamıyorum."
+        if (isFinancialScreen(root)) return "Güvenlik için finans ekranlarında otomatik seçim yapmıyorum."
+        val rootBounds = android.graphics.Rect()
+        root.getBoundsInScreen(rootBounds)
+        val rootHeight = rootBounds.height()
+        if (rootHeight <= 0) return "Sonuçların bulunduğu alanı belirleyemedim."
+
+        val excluded = setOf(
+            "home", "shorts", "subscriptions", "library", "you", "search",
+            "ara", "ana sayfa", "kisalar", "abonelikler", "kitaplik",
+            "bildirimler", "notifications", "comments", "share", "like"
+        )
+        data class Candidate(
+            val label: String,
+            val top: Int,
+            val textLength: Int,
+            val target: AccessibilityNodeInfo
+        )
+
+        val candidates = nodes(root).mapNotNull { node ->
+            if (!node.isVisibleToUser || node.isEditable || isSensitiveField(node)) return@mapNotNull null
+            val label = node.text?.toString()?.trim().orEmpty()
+                .ifBlank { node.contentDescription?.toString()?.trim().orEmpty() }
+            val normalizedLabel = normalized(label)
+            if (label.length < 5 || normalizedLabel in excluded ||
+                excluded.any { normalizedLabel.startsWith(it + " ") }) return@mapNotNull null
+
+            val labelBounds = android.graphics.Rect()
+            node.getBoundsInScreen(labelBounds)
+            if (labelBounds.isEmpty ||
+                labelBounds.top < rootBounds.top + (rootHeight * 0.14f).toInt() ||
+                labelBounds.bottom > rootBounds.bottom - (rootHeight * 0.06f).toInt()) {
+                return@mapNotNull null
+            }
+
+            var target: AccessibilityNodeInfo? = node
+            var clickable: AccessibilityNodeInfo? = null
+            var depth = 0
+            while (target != null && depth < 7) {
+                if (target.isClickable && target.isEnabled) {
+                    clickable = target
+                    break
+                }
+                target = target.parent
+                depth++
+            }
+            val hit = clickable ?: return@mapNotNull null
+            val hitBounds = android.graphics.Rect()
+            hit.getBoundsInScreen(hitBounds)
+            if (hitBounds.width() < 40 || hitBounds.height() < 25 ||
+                hitBounds.top < rootBounds.top + (rootHeight * 0.12f).toInt()) return@mapNotNull null
+
+            Candidate(label, labelBounds.top, label.length, hit)
+        }.distinctBy { "${it.label}|${it.top}" }
+
+        val first = candidates.sortedWith(
+            compareBy<Candidate> { it.top }.thenByDescending { it.textLength }
+        ).firstOrNull() ?: return "Ekranda açılabilir bir arama sonucu bulamadım."
+
+        if (first.target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            return "İlk arama sonucunu açtım: ${first.label.take(100)}"
+        }
+        val bounds = android.graphics.Rect()
+        first.target.getBoundsInScreen(bounds)
+        val path = Path().apply {
+            moveTo(bounds.exactCenterX(), bounds.exactCenterY())
+            lineTo(bounds.exactCenterX() + 1f, bounds.exactCenterY() + 1f)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+            .build()
+        return if (dispatchGesture(gesture, null, null))
+            "İlk arama sonucuna dokunma hareketini gönderdim: ${first.label.take(100)}"
+        else "İlk arama sonucuna dokunamadım."
+    }
+
     private fun focusSearchField(): String {
         val root = currentRoot() ?: return "Aktif ekranda arama alanı bulamadım."
         if (isFinancialScreen(root)) return "Güvenlik için finans ekranlarında arama alanına otomatik odaklanmıyorum."
@@ -308,6 +389,7 @@ class VexoraAccessibilityService : AccessibilityService() {
             when (action) {
                 "back", "home", "recents", "notifications", "quick_settings" -> global(action)
                 "tap_text" -> clickText(value)
+                "tap_first_result" -> clickFirstSearchResult()
                 "type_text" -> typeText(value)
                 "focus_search_field" -> focusSearchField()
                 "submit_search" -> submitSearch()
