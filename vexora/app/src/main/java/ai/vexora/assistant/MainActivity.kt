@@ -274,6 +274,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             addAction(VexoraWakeService.ACTION_BARGE_IN)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceReceiver, vf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(voiceReceiver, vf)
+
+        if (!prefs.getBoolean("accessibility_disclosure_ack", false)) {
+            listenHandler.post { showAccessibilityDisclosure(openSettingsAfterConsent = false) }
+        }
     }
 
     private fun tryHandleBankAccountRequest(raw: String): Boolean {
@@ -464,6 +468,42 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         respond("Mikrofon ve bildirim izinleri hazır. Ekranda gezinme, dokunma, kaydırma ve yazı yazma gibi gelişmiş işlemler için Android Ayarlar > Erişilebilirlik bölümünden VEXORA telefon kontrolünü ayrıca sen etkinleştirebilirsin.")
     }
 
+    /**
+     * Separate, first-run disclosure for AccessibilityService data access.
+     * The user must affirmatively accept before Android's Accessibility settings open.
+     */
+    private fun showAccessibilityDisclosure(openSettingsAfterConsent: Boolean) {
+        if (prefs.getBoolean("accessibility_disclosure_ack", false)) {
+            if (openSettingsAfterConsent) {
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
+            }
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("VEXORA telefon kontrolü: erişim ve veri kullanımı")
+            .setMessage(
+                "VEXORA telefon kontrolü, verdiğin komutları yerine getirmek için açık olan uygulamanın erişilebilir arayüzündeki görünür metinleri ve düğmeleri cihaz üzerinde okuyabilir; görünür öğelere dokunabilir, sayfayı kaydırabilir ve odaktaki normal metin alanına yazabilir. Bu hizmet yalnızca Android ayarlarında ayrıca sen etkinleştirirsen çalışır.\\n\\n" +
+                    "Ekran içeriği varsayılan olarak cihazda işlenir ve buluta gönderilmez. Yalnızca VEXORA ayarlarından ayrıca 'Ekran metni paylaşımı' seçeneğini açarsan, desteklenen finans dışı uygulamaların erişilebilir ekran metni çevrim içi yapay zekâ isteğine eklenebilir. Bu paylaşımı istediğin zaman kapatabilirsin.\\n\\n" +
+                    "Banka/ödeme ekranlarında VEXORA ekran okumayı ve otomatik dokunma/yazmayı engeller; parola, PIN, OTP ve CVV alanlarına yazmaz. Bazı uygulamalar erişilebilir içerik sağlamaz veya otomasyonu engeller; bu nedenle her uygulama ve her işlem desteklenmeyebilir.\\n\\n" +
+                    "VEXORA, sesli 'uygulama aç' komutu için telefondaki uygulama adlarını cihaz üzerinde arar. Rehber ve bildirim erişimi ayrı izinlerdir. Mikrofon sesi yerel Türkçe tanımada cihazda işlenir; çevrim içi yapay zekâ etkinleştirilirse yalnızca istekte gönderilen metinler sunucuya gider.\\n\\n" +
+                    "Kabul edersen bu erişimi kullanmak istediğini onaylamış olursun. Bu onay Android izninin kendisi değildir; Accessibility hizmetini Android ayarlarında ayrıca sen açarsın."
+            )
+            .setPositiveButton("Okudum ve kabul ediyorum") { _, _ ->
+                prefs.edit()
+                    .putBoolean("accessibility_disclosure_ack", true)
+                    .putLong("accessibility_disclosure_ack_at", System.currentTimeMillis())
+                    .apply()
+                if (openSettingsAfterConsent) {
+                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                        .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
+                }
+            }
+            .setNegativeButton("Kabul etmiyorum", null)
+            .setCancelable(false)
+            .show()
+    }
+
     private fun showNativeIntegrations() {
         val options = arrayOf("Uygulama izinleri", "Bildirim erişimi ayarları", "Varsayılan asistan ayarları", "Ekranda dokunma/kaydırma/yazma izni")
         android.app.AlertDialog.Builder(this).setTitle("Android entegrasyonları")
@@ -476,25 +516,12 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 }
                 val intent = if (which == 0) Intent(action, Uri.parse("package:$packageName")) else Intent(action)
                 if (which == 3) {
-                    android.app.AlertDialog.Builder(this@MainActivity)
-                        .setTitle("VEXORA telefon kontrolü ve veri kullanımı")
-                        .setMessage(
-                            "VEXORA telefon kontrolü, verdiğin komutları yerine getirmek için açık olan uygulamanın erişilebilir arayüzündeki metinleri ve düğmeleri cihaz üzerinde okuyabilir; görünür öğelere dokunabilir, sayfayı kaydırabilir ve odaktaki normal metin alanına yazabilir. Bu erişim yalnızca Android ayarlarında hizmeti sen açarsan etkinleşir.\\n\\n" +
-                                "Ekran içeriği varsayılan olarak cihazda kalır. Yalnızca VEXORA ayarlarından ayrıca 'Ekran metni paylaşımı' seçeneğini açarsan, desteklenen finans dışı uygulamaların erişilebilir ekran metni çevrim içi yapay zekâ isteğine gönderilebilir. Bu paylaşımı istediğin zaman kapatabilirsin.\\n\\n" +
-                                "Banka/ödeme ekranlarında VEXORA ekran okumayı ve otomatik dokunma/yazmayı engeller; parola, PIN, OTP ve CVV alanlarına yazmaz. Bazı uygulamalar erişilebilir içerik sağlamaz veya otomasyonu engeller; bu nedenle her uygulama ve her işlem desteklenmeyebilir.\\n\\n" +
-                                "VEXORA ayrıca yalnızca sesli 'uygulama aç' komutunu desteklemek için telefondaki uygulama adlarını cihaz üzerinde arar. Rehber ve bildirim erişimi ayrı izinlerdir. Mikrofon sesi yerel Türkçe tanımada cihazda işlenir; çevrim içi yapay zekâ özelliği etkinleştirilirse yalnızca istekte gönderilen metinler sunucuya gider.\\n\\n" +
-                                "Devam ederek bu açıklamayı okuduğunu ve VEXORA telefon kontrolü erişimini isteyerek açmak istediğini onaylarsın. İzni Android ayarlarında yine sen etkinleştirirsin."
-                        )
-                        .setPositiveButton("Okudum, ayarları aç") { _, _ ->
-                            prefs.edit()
-                                .putBoolean("accessibility_disclosure_ack", true)
-                                .putLong("accessibility_disclosure_ack_at", System.currentTimeMillis())
-                                .apply()
-                            runCatching { startActivity(intent) }
-                                .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
-                        }
-                        .setNegativeButton("Kabul etmiyorum", null)
-                        .show()
+                    if (prefs.getBoolean("accessibility_disclosure_ack", false)) {
+                        runCatching { startActivity(intent) }
+                            .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
+                    } else {
+                        showAccessibilityDisclosure(openSettingsAfterConsent = true)
+                    }
                 } else {
                     runCatching { startActivity(intent) }.onFailure { respond("Bu ayar sayfası cihazında açılamadı.") }
                 }
