@@ -33,7 +33,7 @@ import kotlin.concurrent.thread
 /**
  * Always-on user-started local Turkish speech session.
  * Speech is transcribed on-device with Sherpa-ONNX; audio is not sent to a speech cloud.
- * The first spoken command must include VEXORA. Afterwards, commands continue until stopped.
+ * After the user starts the foreground microphone session, commands work without repeating the VEXORA wake word until stopped.
  */
 class VexoraWakeService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -64,7 +64,7 @@ class VexoraWakeService : Service() {
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("VEXORA aktif")
-                .setContentText("Türkçe ses tanıma cihazında çalışıyor. Başlamak için VEXORA de.")
+                .setContentText("Türkçe ses tanıma cihazında çalışıyor. Komutlarını VEXORA demeden söyleyebilirsin. Durdurmak için VEXORA dur de.")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
                 .build()
@@ -106,7 +106,7 @@ class VexoraWakeService : Service() {
         if (!running) {
             running = true
             waitingForResponse = false
-            armed = false
+            armed = true
             worker = thread(start = true, name = "VEXORA-Turkish-ASR") { runRecognitionLoop() }
         }
         return START_STICKY
