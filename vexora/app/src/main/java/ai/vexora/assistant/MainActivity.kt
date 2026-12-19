@@ -1976,6 +1976,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (tryHandleForegroundResultCommand(raw)) return
+        if (tryHandleForegroundMediaCommand(raw)) return
         if (tryHandleInstagramSearch(raw)) return
         if (tryHandleActiveAppSearch(raw)) return
         if (tryHandleForegroundAppNavigation(raw)) return
@@ -2290,6 +2292,54 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
         if (announce) respond("$label uygulamasını açıyorum.")
+        return true
+    }
+
+    private fun tryHandleForegroundResultCommand(raw: String): Boolean {
+        val command = norm(raw)
+        val asksFirst = listOf(
+            "en bastaki", "en ustteki", "ilk sonucu", "ilk siradaki",
+            "ilk muzik", "ilk sarki", "ilk video", "birinci sonucu"
+        ).any { command.contains(it) }
+        val asksOpen = listOf("ac", "oynat", "cal", "sec", "gir").any { command.endsWith(it) }
+        if (!asksFirst || !asksOpen) return false
+        if (!VexoraAccessibilityService.isActive()) {
+            respond("İlk sonucu seçebilmem için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            return true
+        }
+        if (VexoraAccessibilityService.isFinancialScreenActive()) {
+            respond("Güvenlik nedeniyle finans uygulamalarında otomatik seçim yapmıyorum.")
+            return true
+        }
+        respond(VexoraAccessibilityService.perform("tap_first_result", ""))
+        return true
+    }
+
+    private fun tryHandleForegroundMediaCommand(raw: String): Boolean {
+        if (!VexoraAccessibilityService.isActive()) return false
+        val foreground = VexoraAccessibilityService.foregroundPackage() ?: return false
+        if (VexoraAccessibilityService.isFinancialScreenActive()) return false
+        val request = VexoraMediaCommandParser.parseForegroundMedia(raw, foreground) ?: return false
+        if (request.action == "FIRST_RESULT") {
+            respond(VexoraAccessibilityService.perform("tap_first_result", ""))
+            return true
+        }
+        val query = request.query?.trim().orEmpty()
+        if (query.isBlank()) return false
+
+        when (foreground) {
+            "com.google.android.youtube" -> openYouTubeSearch(query, autoOpenFirstResult = true)
+            "com.google.android.apps.youtube.music" -> searchInsideInstalledApp(
+                "youtube music", query, autoOpenFirstResult = true
+            )
+            "com.spotify.music" -> searchInsideInstalledApp(
+                "spotify", query, autoOpenFirstResult = true
+            )
+            "deezer.android.app" -> searchInsideInstalledApp(
+                "deezer", query, autoOpenFirstResult = true
+            )
+            else -> return false
+        }
         return true
     }
 
