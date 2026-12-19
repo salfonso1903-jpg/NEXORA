@@ -86,15 +86,13 @@ internal object VexoraMediaCommandParser {
      */
     fun parseForegroundNavigation(raw: String, activeApp: String): AppNavigationIntent? {
         val app = normalize(activeApp)
-        if (app !in setOf("instagram", "com.instagram.android", "whatsapp", "com.whatsapp",
-                "facebook", "com.facebook.katana", "tiktok", "com.zhiliaoapp.musically")) return null
+        if (app.isBlank() || app == "ai.vexora.assistant") return null
         var command = normalize(raw)
             .replace(Regex("""^(hey\s+)?(vexora|veksora)\s*[,;:]?\s*"""), "")
             .replace(Regex("""\s+"""), " ").trim()
 
         // A bare "X ara/bul" while inside Instagram means search for X.
-        if (app in setOf("instagram", "com.instagram.android") &&
-            (command.endsWith(" ara") || command.endsWith(" bul")) &&
+        if ((command.endsWith(" ara") || command.endsWith(" bul")) &&
             !listOf("arama bolumu", "arama sekmesi", "bildirim", "mesaj", "reels", "hikaye", "profil").any { command.contains(it) }) {
             val query = command.removeSuffix(" ara").removeSuffix(" bul")
                 .removePrefix("instagramda ").removePrefix("instagram'da ").trim()
