@@ -106,13 +106,13 @@ internal object VexoraMediaCommandParser {
             app in setOf("instagram", "com.instagram.android", "facebook", "com.facebook.katana") &&
                 listOf("reels", "reel", "kisa videolar", "kisa video").any { words.contains(it) } ->
                 AppNavigationIntent("REELS")
-            listOf("mesajlar", "mesajlarim", "mesaj kutusu", "gelen kutusu", "dm", "direct", "inbox").any { words.contains(it) } ->
+            listOf("mesaj", "mesajlar", "mesajlarim", "mesaj kutusu", "gelen kutusu", "sohbet", "sohbetler", "chats", "dm", "direct", "inbox").any { words.contains(it) } ->
                 AppNavigationIntent("MESSAGES")
             listOf("bildirim", "hareketler", "activity", "notifications", "etkilesim").any { words.contains(it) } ->
                 AppNavigationIntent("ACTIVITY")
             listOf("hikaye", "hikayeler", "story", "stories").any { words.contains(it) } ->
                 AppNavigationIntent("STORIES")
-            listOf("arama bolumu", "arama sekmesi", "arama sayfasi", "kesfet", "search bolumu", "search tab").any { words.contains(it) } ->
+            listOf("arama bolumu", "arama sekmesi", "arama sayfasi", "arama ekrani", "aramayi ac", "kesfet", "search", "search bolumu", "search tab").any { words.contains(it) } ->
                 AppNavigationIntent("SEARCH")
             listOf("profilim", "profil bolumu", "profil sayfasi", "profile").any { words.contains(it) } ->
                 AppNavigationIntent("PROFILE")
