@@ -293,7 +293,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         (value * resources.displayMetrics.density).toInt()
 
     private var pendingOwnerCommand: String? = null
-    private var pendingWhatsAppDraft: Triple<String, String, Boolean>? = null
+    private var pendingWhatsAppDraft: Pair<String, String>? = null
     private var pendingContactCall: String? = null
 
     private fun authenticateOwnerForCommand(command: String) {
@@ -571,7 +571,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val pending = pendingWhatsAppDraft
             pendingWhatsAppDraft = null
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && pending != null) {
-                openWhatsAppContactDraft(pending.first, pending.second, pending.third) { respond(it) }
+                openWhatsAppContactDraft(pending.first, pending.second) { respond(it) }
             } else {
                 respond("Rehber izni verilmedi. WhatsApp paylaşım ekranında kişiyi kendin seçebilirsin.")
             }
@@ -1654,7 +1654,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 listOf(step)
             )
         } else {
-            prepareWhatsAppDraft(payload, requestSend = request.requestSend) { feedback -> respond(feedback) }
+            prepareWhatsAppDraft(payload) { feedback -> respond(feedback) }
         }
         return true
     }
@@ -1703,24 +1703,22 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun prepareWhatsAppDraft(
         payload: String,
-        requestSend: Boolean = false,
         onComplete: (String) -> Unit
     ) {
         val request = runCatching { JSONObject(payload) }.getOrNull()
         val contact = request?.optString("contact")?.trim().orEmpty()
         val message = request?.optString("message")?.trim().orEmpty()
-        val shouldSend = requestSend || request?.optBoolean("requestSend", false) == true
         if (contact.isBlank() || message.isBlank()) {
             onComplete("WhatsApp taslağı için kişi ve mesaj bilgisi eksik.")
             return
         }
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            pendingWhatsAppDraft = Triple(contact, message, requestSend)
+            pendingWhatsAppDraft = contact to message
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 22)
             onComplete("Kişiyi bulmak için Rehber izni gerekiyor. İzin verirsen alıcı ve mesajı önce sana göstereceğim.")
             return
         }
-        openWhatsAppContactDraft(contact, message, shouldSend, onComplete)
+        openWhatsAppContactDraft(contact, message, onComplete)
     }
 
     private fun openWhatsAppChatForContact(contact: String, onComplete: (String) -> Unit) {
@@ -1803,7 +1801,6 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private fun openWhatsAppContactDraft(
         contact: String,
         message: String,
-        requestSend: Boolean,
         onComplete: (String) -> Unit
     ) {
         data class ContactMatch(val name: String, val number: String)
@@ -1862,49 +1859,14 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                     startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else startActivity(intent)
 
-                if (!requestSend) {
-                    onComplete("${match.name} için WhatsApp taslağını açtım. Göndermek için ekrandaki Gönder düğmesine sen bas.")
-                    return
-                }
-
-                listenHandler.postDelayed({
-                    if (!VexoraAccessibilityService.isActive()) {
-                        onComplete("WhatsApp taslağı açıldı ancak otomatik gönderim için VEXORA telefon kontrolü etkin değil. Mesajı kontrol edip Gönder'e sen bas.")
-                        return@postDelayed
-                    }
-                    // Read editable message composer locally for this explicit-send check only.
-                    // This content never goes to the cloud AI planner.
-                    val screen = VexoraAccessibilityService.perform("read_screen_local", "")
-                    val visible = norm(screen)
-                    val recipientVisible = visible.contains(norm(match.name))
-                    val messageVisible = visible.contains(norm(message))
-                    if (!recipientVisible || !messageVisible) {
-                        onComplete("Güvenlik için göndermedim: WhatsApp ekranında alıcıyı ve mesaj metnini birlikte doğrulayamadım. Lütfen kontrol edip kendin gönder.")
-                        return@postDelayed
-                    }
-                    val firstTry = VexoraAccessibilityService.perform("tap_text", "Gönder")
-                    val sendResult = if (norm(firstTry).contains("dokundum")) firstTry
-                    else VexoraAccessibilityService.perform("tap_text", "Send")
-                    if (norm(sendResult).contains("dokundum")) {
-                        onComplete("${match.name} sohbetinde doğruladığım mesaj için Gönder düğmesine bastım. WhatsApp'taki son gönderim durumunu kontrol et.")
-                    } else {
-                        onComplete("Alıcı ve mesajı doğruladım ama WhatsApp'ın Gönder düğmesine erişemedim. Mesaj taslağı açık; kendin gönderebilirsin.")
-                    }
-                }, 1600L)
+                onComplete("${match.name} için WhatsApp mesaj taslağını açtım. Alıcıyı ve metni kontrol edip göndermek için ekrandaki Gönder düğmesine sen bas.")
             } catch (_: Exception) {
                 onComplete("WhatsApp sohbeti açılamadı. Mesaj taslağı: $message")
             }
         }
 
         fun open(match: ContactMatch) {
-            if (requestSend) {
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Mesaj gönderme onayı")
-                    .setMessage("Alıcı: ${match.name}\n\nMesaj: $message\n\nOnaylarsan VEXORA WhatsApp ekranında alıcıyı ve mesajı doğrulamayı deneyecek; eşleşme olmazsa göndermeyecek.")
-                    .setPositiveButton("Bu mesajı gönder") { _, _ -> launchVerifiedDraft(match) }
-                    .setNegativeButton("İptal") { _, _ -> onComplete("Mesaj gönderme isteğini iptal ettin. Hiçbir mesaj gönderilmedi.") }
-                    .show()
-            } else launchVerifiedDraft(match)
+            launchVerifiedDraft(match)
         }
 
         if (matches.size == 1) open(matches.first())
