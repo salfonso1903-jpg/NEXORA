@@ -477,10 +477,24 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 val intent = if (which == 0) Intent(action, Uri.parse("package:$packageName")) else Intent(action)
                 if (which == 3) {
                     android.app.AlertDialog.Builder(this@MainActivity)
-                        .setTitle("VEXORA telefon kontrolü")
-                        .setMessage("Bu isteğe bağlı Android izni; ekrandaki metinleri cihazda okumaya, görünür düğmelere dokunmaya, metin alanlarına yazmaya ve kaydırmaya yardımcı olur. Yalnızca sen etkinleştirirsen çalışır. Banka/ödeme uygulamalarında ekran okuma, dokunma ve yazma işlemleri güvenlik için engellenir. Ekran metni bu hizmet tarafından buluta gönderilmez. Android ayarlarında VEXORA'yı kendin açmalısın.")
-                        .setPositiveButton("Android ayarlarını aç") { _, _ -> runCatching { startActivity(intent) } }
-                        .setNegativeButton("Vazgeç", null).show()
+                        .setTitle("VEXORA telefon kontrolü ve veri kullanımı")
+                        .setMessage(
+                            "VEXORA telefon kontrolü, verdiğin komutları yerine getirmek için açık olan uygulamanın erişilebilir arayüzündeki metinleri ve düğmeleri cihaz üzerinde okuyabilir; görünür öğelere dokunabilir, sayfayı kaydırabilir ve odaktaki normal metin alanına yazabilir. Bu erişim yalnızca Android ayarlarında hizmeti sen açarsan etkinleşir.\\n\\n" +
+                                "Ekran içeriği varsayılan olarak cihazda kalır. Yalnızca VEXORA ayarlarından ayrıca 'Ekran metni paylaşımı' seçeneğini açarsan, desteklenen finans dışı uygulamaların erişilebilir ekran metni çevrim içi yapay zekâ isteğine gönderilebilir. Bu paylaşımı istediğin zaman kapatabilirsin.\\n\\n" +
+                                "Banka/ödeme ekranlarında VEXORA ekran okumayı ve otomatik dokunma/yazmayı engeller; parola, PIN, OTP ve CVV alanlarına yazmaz. Bazı uygulamalar erişilebilir içerik sağlamaz veya otomasyonu engeller; bu nedenle her uygulama ve her işlem desteklenmeyebilir.\\n\\n" +
+                                "VEXORA ayrıca yalnızca sesli 'uygulama aç' komutunu desteklemek için telefondaki uygulama adlarını cihaz üzerinde arar. Rehber ve bildirim erişimi ayrı izinlerdir. Mikrofon sesi yerel Türkçe tanımada cihazda işlenir; çevrim içi yapay zekâ özelliği etkinleştirilirse yalnızca istekte gönderilen metinler sunucuya gider.\\n\\n" +
+                                "Devam ederek bu açıklamayı okuduğunu ve VEXORA telefon kontrolü erişimini isteyerek açmak istediğini onaylarsın. İzni Android ayarlarında yine sen etkinleştirirsin."
+                        )
+                        .setPositiveButton("Okudum, ayarları aç") { _, _ ->
+                            prefs.edit()
+                                .putBoolean("accessibility_disclosure_ack", true)
+                                .putLong("accessibility_disclosure_ack_at", System.currentTimeMillis())
+                                .apply()
+                            runCatching { startActivity(intent) }
+                                .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
+                        }
+                        .setNegativeButton("Kabul etmiyorum", null)
+                        .show()
                 } else {
                     runCatching { startActivity(intent) }.onFailure { respond("Bu ayar sayfası cihazında açılamadı.") }
                 }
@@ -1405,15 +1419,12 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 }
             }
 
-            if (prefs.getBoolean("shadow_mode", false) ||
-                requiresExternalActionConfirmation(step) || action == "whatsapp_draft" || action == "share_media") {
-                showAgentStepConfirmation(reply, step, performStep) {
-                    finishAppAgentTask(originalTask, history, combineAgentFeedback(
-                        "İşlem kullanıcı tarafından iptal edildi.", completedActions
-                    ))
-                }
-            } else {
-                performStep()
+            // AI-planned Accessibility actions are never executed silently.
+            // Require a fresh, explicit user approval for every individual step.
+            showAgentStepConfirmation(reply, step, performStep) {
+                finishAppAgentTask(originalTask, history, combineAgentFeedback(
+                    "İşlem kullanıcı tarafından iptal edildi.", completedActions
+                ))
             }
         }
     }
