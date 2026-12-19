@@ -127,7 +127,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                     paused = false
                     val si = Intent(this@MainActivity, VexoraWakeService::class.java)
                     if (Build.VERSION.SDK_INT >= 26) startForegroundService(si) else startService(si)
-                    status.text = "VEXORA etkin. Başlamak için VEXORA diye seslen."
+                    status.text = "VEXORA etkin. Komutlarını VEXORA demeden söyleyebilirsin. Durdurmak için VEXORA dur de."
                 }
             }
         }
@@ -208,7 +208,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setOnClickListener { showNativeIntegrations() }
         }, LinearLayout.LayoutParams(-1, 52))
         root.addView(TextView(this).apply {
-            text = "Başlamak için VEXORA de; sonra komutlarını söyle. Durdurmak için VEXORA dur de."
+            text = "Etkinleştirdikten sonra komutlarını VEXORA demeden söyleyebilirsin. Durdurmak için VEXORA dur de."
             textSize = 13f; gravity = Gravity.CENTER; setTextColor(0xFF8196AE.toInt())
             setPadding(0, 22, 0, 0)
         })
