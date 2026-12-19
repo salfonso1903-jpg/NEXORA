@@ -788,7 +788,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         // Never forward text from a locally detected financial screen.
         // Other screen text is shared only after explicit opt-in in VEXORA settings.
         val financialApp = VexoraAccessibilityService.isFinancialScreenActive()
-        val screenContext = if (!financialApp && prefs.getBoolean("share_screen_context", false)) {
+        val screenContext = if (
+            !financialApp &&
+            VexoraAccessibilityService.isActive() &&
+            prefs.getBoolean("share_screen_context", false)
+        ) {
             VexoraAccessibilityService.perform("read_screen", "")
                 .orEmpty()
                 .take(2500)
