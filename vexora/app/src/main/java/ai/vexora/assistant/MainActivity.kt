@@ -1934,6 +1934,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (tryHandleInstagramSearch(raw)) return
+        if (tryHandleForegroundAppNavigation(raw)) return
         if (tryHandleSocialContentNavigation(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
         if (handleMediaDeviceCommand(raw)) return
@@ -2236,6 +2237,90 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
         if (announce) respond("$label uygulamasını açıyorum.")
+        return true
+    }
+
+    /**
+     * Handles common tab and search navigation in the app already on screen.
+     * It deliberately uses the local Accessibility bridge and needs no cloud API.
+     */
+    private fun tryHandleForegroundAppNavigation(raw: String): Boolean {
+        if (!VexoraAccessibilityService.isActive()) return false
+        val foreground = VexoraAccessibilityService.foregroundPackage() ?: return false
+        val request = VexoraMediaCommandParser.parseForegroundNavigation(raw, foreground) ?: return false
+        if (VexoraAccessibilityService.isFinancialScreenActive()) {
+            respond("Güvenlik nedeniyle finans uygulamalarında otomatik gezinme yapmıyorum.")
+            return true
+        }
+
+        val labels = when (request.destination) {
+            "SEARCH" -> listOf("Ara", "Search", "Keşfet", "Explore", "Arama")
+            "MESSAGES" -> if (foreground == "com.whatsapp") {
+                listOf("Sohbetler", "Chats")
+            } else {
+                listOf("Messages", "Mesajlar", "Messenger", "Direct", "Gelen Kutusu", "Inbox")
+            }
+            "ACTIVITY" -> if (foreground == "com.whatsapp") {
+                listOf("Güncellemeler", "Updates", "Durum", "Status")
+            } else {
+                listOf("Notifications", "Bildirimler", "Activity", "Hareketler", "Etkinlik", "Beğenmeler")
+            }
+            "STORIES" -> listOf("Hikayeler", "Stories", "Your story", "Story")
+            "REELS" -> listOf("Reels", "Reel", "Kısa videolar", "Short videos")
+            "PROFILE" -> listOf("Profil", "Profile", "Your profile", "You")
+            "HOME" -> listOf("Ana Sayfa", "Home", "Feed", "Akış")
+            else -> emptyList()
+        }
+        val opened = labels.firstNotNullOfOrNull { label ->
+            VexoraAccessibilityService.perform("tap_text", label)
+                .takeIf { norm(it).contains("dokundum") }
+        }
+
+        if (request.destination == "SEARCH") {
+            listenHandler.postDelayed({
+                var focus = VexoraAccessibilityService.perform("focus_search_field", "")
+                var ready = norm(focus).contains("odakland") || norm(focus).contains("zaten hazir")
+                if (!ready && opened == null) {
+                    labels.firstNotNullOfOrNull { label ->
+                        VexoraAccessibilityService.perform("tap_text", label)
+                            .takeIf { norm(it).contains("dokundum") }
+                    }
+                    focus = VexoraAccessibilityService.perform("focus_search_field", "")
+                    ready = norm(focus).contains("odakland") || norm(focus).contains("zaten hazir")
+                }
+                if (!ready) {
+                    respond("Arama sekmesini açmayı denedim ama arama kutusunu bulamadım. Ekranda arama simgesini kontrol et.")
+                    return@postDelayed
+                }
+                val query = request.query
+                if (query.isNullOrBlank()) {
+                    respond("Arama alanını açtım. Ne aramamı istersin?")
+                } else {
+                    val typed = VexoraAccessibilityService.perform("type_text", query)
+                    if (norm(typed).contains("metni yaz")) {
+                        respond("'$query' aramasını girdim. Sonuçlardan doğru hesabı veya içeriği sen seç.")
+                    } else {
+                        respond("Arama alanını buldum ancak metni giremedim. $typed")
+                    }
+                }
+            }, if (opened != null) 500L else 150L)
+            return true
+        }
+
+        val section = when (request.destination) {
+            "MESSAGES" -> "Mesajlar"
+            "ACTIVITY" -> "Bildirimler/Hareketler"
+            "STORIES" -> "Hikâyeler"
+            "REELS" -> "Reels"
+            "PROFILE" -> "Profil"
+            "HOME" -> "Ana sayfa"
+            else -> "İstenen bölüm"
+        }
+        if (opened != null) {
+            respond("$section bölümünü açtım.")
+        } else {
+            respond("$section bölümünü uygulama ekranında bulamadım. Erişilebilirlik hizmetinin açık olduğunu ve uygulamanın güncel ekranını kontrol et.")
+        }
         return true
     }
 
