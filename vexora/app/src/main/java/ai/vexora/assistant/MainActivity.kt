@@ -78,13 +78,13 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             if (intent?.action == VexoraWakeService.ACTION_READY) {
                 status.text = "Seni dinliyorum. Komutunu söyle."
-                if (::tts.isInitialized) tts.speak("Buradayım. Komutunu söyle.", TextToSpeech.QUEUE_FLUSH, null, "vexora-ready")
+                if (::tts.isInitialized) tts.stop()
                 return
             }
             if (intent?.action == VexoraWakeService.ACTION_ERROR) {
                 val error = intent.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
                 status.text = error
-                if (::tts.isInitialized) tts.speak(error, TextToSpeech.QUEUE_FLUSH, null, "vexora-error")
+                if (::tts.isInitialized) tts.stop()
                 return
             }
             val spoken = intent?.getStringExtra(VexoraWakeService.EXTRA_TEXT).orEmpty()
@@ -2822,14 +2822,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun respond(message: String) {
+        // Silent execution mode: show feedback on screen, never speak command results.
+        // Keep voice recognition running so the user can issue the next command.
         status.text = message
-        if (::tts.isInitialized) {
-            sendBroadcast(Intent(VexoraWakeService.ACTION_PAUSE).setPackage(packageName))
-            val result = tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "vexora-reply")
-            if (result == TextToSpeech.ERROR) resumeVoiceRecognition()
-        } else {
-            resumeVoiceRecognition()
-        }
+        if (::tts.isInitialized) tts.stop()
+        resumeVoiceRecognition()
     }
 
     override fun onInit(statusCode: Int) {
