@@ -228,6 +228,10 @@ class VexoraAccessibilityService : AccessibilityService() {
 
         fun isActive(): Boolean = active != null
 
+        fun foregroundPackage(): String? = runCatching {
+            active?.currentRoot()?.packageName?.toString()
+        }.getOrNull()
+
         fun isForegroundPackage(packageName: String): Boolean {
             val service = active ?: return false
             return runCatching {
