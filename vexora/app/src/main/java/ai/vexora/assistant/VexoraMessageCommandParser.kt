@@ -31,7 +31,7 @@ internal object VexoraMessageCommandParser {
         val verb = normalize(match.groupValues[2])
         val message = match.groupValues[3].trim().trimStart(':', ',', ';', '-').trim()
         val prefix = Regex(
-            """(?i)^\s*(?:lütfen|lutfen)?\s*whatsapp(?:['’](?:a|tan|dan)|a|tan|dan)?(?:\s+uygulamasina)?(?:\s+gir)?\s*"""
+            """(?i)^\s*(?:lütfen|lutfen)?\s*(?:(?:whatsapp(?:['’](?:a|tan|dan)|a|tan|dan)?(?:\s+uygulamasina)?(?:\s+gir)?)|(?:sms(?:\s+ile)?))\s*"""
         )
         recipient = prefix.replace(recipient, "").trim()
         recipient = recipient.replace(
