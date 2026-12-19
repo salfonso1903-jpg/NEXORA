@@ -713,7 +713,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 } catch (_: Exception) { respond("Mesaj uygulaması açılamadı.") }
                 return true
             }
-            command in setOf("bildirimleri oku", "son bildirimleri oku", "bildirim ozetini oku") -> {
+            command in setOf("bildirimleri oku", "son bildirimleri oku", "bildirim ozetini oku", "mesajlari oku", "mesajlarimi oku", "son mesajlari oku", "gelen mesajlari oku", "whatsapp mesajlarini oku", "telegram mesajlarini oku") -> {
                 val raw = getSharedPreferences("vexora_notifications", MODE_PRIVATE).getString("recent", "[]")
                 val items = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
                 val summary = (0 until minOf(items.length(), 8)).mapNotNull { index ->
@@ -934,8 +934,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val normalized = norm(message)
         val failureMarkers = listOf(
             "bulamadim", "bulunamadi", "yapamadim", "uygulanamadi", "acilamadi",
-            "yazamadi", "metni yazmak icin", "izin etkin degil",
-            "guvenlik icin vexora mobil bankacilik ekranlarina metin yazmiyor",
+            "yazamadi", "metni yazmak icin", "izin etkin degil", "telefon kontrolu kapali",
+            "erisilebilirlik hizmetinin acik", "reddedildi", "kabul edilmedi",
+            "dokunulabilir bir oge degil", "etkin yazi alani bulamadim",
+            "bu telefon islemi henuz desteklenmiyor", "aktif ekran icerigine erisemedim",
+            "guvenlik icin vexora parola", "guvenlik icin vexora mobil bankacilik ekranlarina metin yazmiyor",
             "tek ve guvenli olarak bulamadim", "son onayini vexora yapmaz"
         )
         return failureMarkers.any { normalized.contains(it) }
