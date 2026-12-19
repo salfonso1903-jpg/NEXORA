@@ -187,6 +187,11 @@ class VexoraAccessibilityService : AccessibilityService() {
             }
         }
 
+        fun isFinancialScreenActive(): Boolean {
+            val service = active ?: return false
+            return runCatching { service.isFinancialScreen(service.currentRoot()) }.getOrDefault(false)
+        }
+
         private fun VexoraAccessibilityService.execute(action: String, value: String): String =
             when (action) {
                 "back", "home", "recents", "notifications", "quick_settings" -> global(action)
