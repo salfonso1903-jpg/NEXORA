@@ -27,8 +27,13 @@ class VexoraAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val packageId = event?.packageName?.toString().orEmpty()
-        if (packageId.isNotBlank() && packageId != packageName) {
+        if (event == null) return
+        val packageId = event.packageName?.toString().orEmpty()
+        val isWindowChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (isWindowChange && packageId.isNotBlank() &&
+            packageId != packageName && packageId != "com.android.systemui" &&
+            packageId != "android") {
             lastForegroundPackage = packageId
         }
     }
@@ -125,7 +130,10 @@ class VexoraAccessibilityService : AccessibilityService() {
             match.getBoundsInScreen(bounds)
             if (bounds.width() > 4 && bounds.height() > 4) {
                 val path = Path().apply {
-                    moveTo(bounds.exactCenterX(), bounds.exactCenterY())
+                    val centerX = bounds.exactCenterX()
+                    val centerY = bounds.exactCenterY()
+                    moveTo(centerX, centerY)
+                    lineTo(centerX + 1f, centerY + 1f)
                 }
                 val gesture = GestureDescription.Builder()
                     .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
