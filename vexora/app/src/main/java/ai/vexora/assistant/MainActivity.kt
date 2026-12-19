@@ -1977,6 +1977,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (tryHandleInstagramSearch(raw)) return
+        if (tryHandleActiveAppSearch(raw)) return
         if (tryHandleForegroundAppNavigation(raw)) return
         if (tryHandleSocialContentNavigation(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
@@ -2289,6 +2290,59 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
         if (announce) respond("$label uygulamasını açıyorum.")
+        return true
+    }
+
+    /**
+     * Keeps search requests inside whichever app is currently in the foreground.
+     * The user does not need to repeat the app name after opening it.
+     */
+    private fun tryHandleActiveAppSearch(raw: String): Boolean {
+        if (!VexoraAccessibilityService.isActive()) return false
+        val foreground = VexoraAccessibilityService.foregroundPackage() ?: return false
+        if (foreground == packageName || VexoraAccessibilityService.isFinancialScreenActive()) return false
+
+        val normalized = norm(raw)
+            .replace(Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+            .trim()
+        val queryPrefixes = listOf(
+            "şunu ara " to "sunu ara ", "bunu ara " to "bunu ara ",
+            "ara " to "ara ", "arama yap " to "arama yap ",
+            "şarkıyı ara " to "sarkiyi ara ", "müziği ara " to "muzigi ara "
+        )
+        val prefix = queryPrefixes.firstOrNull { normalized.startsWith(it.second) }
+        if (prefix == null) return false
+        val query = normalized.removePrefix(prefix.second).trim()
+        if (query.isBlank()) {
+            respond("Açık uygulamada ne aramamı istersin?")
+            return true
+        }
+        val appLabel = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(foreground, 0)).toString()
+        }.getOrDefault("Açık uygulama")
+        val focus = VexoraAccessibilityService.perform("focus_search_field", "")
+        if (!norm(focus).contains("odakland") && !norm(focus).contains("zaten hazir")) {
+            val searchLabels = listOf("Ara", "Search", "Bul", "Keşfet", "Explore", "Arama")
+            val tapped = searchLabels.firstNotNullOfOrNull { label ->
+                VexoraAccessibilityService.perform("tap_text", label)
+                    .takeIf { norm(it).contains("dokundum") }
+            }
+            if (tapped == null) {
+                respond("$appLabel içinde arama alanını bulamadım. Arama simgesini açıp tekrar söyle.")
+                return true
+            }
+        }
+        listenHandler.postDelayed({
+            val typed = VexoraAccessibilityService.perform("type_text", query)
+            if (norm(typed).contains("metni yaz")) {
+                val submitted = VexoraAccessibilityService.perform("submit_search", "")
+                respond(if (norm(submitted).contains("gonderdim"))
+                    "$appLabel içinde '$query' aramasını yaptım."
+                else "$appLabel arama alanına '$query' yazdım. $submitted")
+            } else {
+                respond("$appLabel aramasına yazamadım: $typed")
+            }
+        }, 350L)
         return true
     }
 
