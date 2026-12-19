@@ -1311,7 +1311,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                         onComplete("WhatsApp taslağı açıldı ancak otomatik gönderim için VEXORA telefon kontrolü etkin değil. Mesajı kontrol edip Gönder'e sen bas.")
                         return@postDelayed
                     }
-                    val screen = VexoraAccessibilityService.perform("read_screen", "")
+                    // Read editable message composer locally for this explicit-send check only.
+                    // This content never goes to the cloud AI planner.
+                    val screen = VexoraAccessibilityService.perform("read_screen_local", "")
                     val visible = norm(screen)
                     val recipientVisible = visible.contains(norm(match.name))
                     val messageVisible = visible.contains(norm(message))
