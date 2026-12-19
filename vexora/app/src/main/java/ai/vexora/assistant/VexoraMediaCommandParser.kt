@@ -89,11 +89,13 @@ internal object VexoraMediaCommandParser {
         if (app.isBlank() || app == "ai.vexora.assistant") return null
         var command = normalize(raw)
             .replace(Regex("""^(hey\s+)?(vexora|veksora)\s*[,;:]?\s*"""), "")
+            .replace(Regex("""^(lutfen|bana|simdi|bir de)\s+"""), "")
             .replace(Regex("""\s+"""), " ").trim()
 
-        // A bare "X ara/bul" while inside Instagram means search for X.
+        // A bare "X ara/bul" while inside an app means search for X, not open a tab.
         if ((command.endsWith(" ara") || command.endsWith(" bul")) &&
-            !listOf("arama bolumu", "arama sekmesi", "bildirim", "mesaj", "reels", "hikaye", "profil").any { command.contains(it) }) {
+            !listOf("arama bolumu", "arama sekmesi", "arama sayfasi", "arama ekrani",
+                "bildirim", "mesaj", "reels", "hikaye", "profil").any { command.contains(it) }) {
             val query = command.removeSuffix(" ara").removeSuffix(" bul")
                 .removePrefix("instagramda ").removePrefix("instagram'da ").trim()
             if (query.isNotBlank() && query !in setOf("instagram", "kullanici", "hesap")) {
@@ -102,21 +104,23 @@ internal object VexoraMediaCommandParser {
         }
 
         val words = command
+        fun hasAny(vararg phrases: String): Boolean = phrases.any { words.contains(it) }
         return when {
             app in setOf("instagram", "com.instagram.android", "facebook", "com.facebook.katana") &&
-                listOf("reels", "reel", "kisa videolar", "kisa video").any { words.contains(it) } ->
+                hasAny("reels", "reel", "kisa video", "kisa videolari") ->
                 AppNavigationIntent("REELS")
-            listOf("mesaj", "mesajlar", "mesajlarim", "mesaj kutusu", "gelen kutusu", "sohbet", "sohbetler", "chats", "dm", "direct", "inbox").any { words.contains(it) } ->
+            hasAny("mesaj", "sohbet", "dm", "direct", "gelen kutu", "inbox", "chats", "messages") ->
                 AppNavigationIntent("MESSAGES")
-            listOf("bildirim", "hareketler", "activity", "notifications", "etkilesim").any { words.contains(it) } ->
+            hasAny("bildirim", "hareket", "activity", "notifications", "etkilesim", "begeni", "likes") ->
                 AppNavigationIntent("ACTIVITY")
-            listOf("hikaye", "hikayeler", "story", "stories").any { words.contains(it) } ->
+            hasAny("hikaye", "story", "stories") ->
                 AppNavigationIntent("STORIES")
-            listOf("arama bolumu", "arama sekmesi", "arama sayfasi", "arama ekrani", "aramayi ac", "kesfet", "search", "search bolumu", "search tab").any { words.contains(it) } ->
+            hasAny("arama bolumu", "arama sekmesi", "arama sayfasi", "arama ekrani",
+                "arama kis", "arama ac", "aramayi ac", "kesfet", "search") ->
                 AppNavigationIntent("SEARCH")
-            listOf("profilim", "profil bolumu", "profil sayfasi", "profile").any { words.contains(it) } ->
+            hasAny("profilim", "profil bolumu", "profil sayfasi", "profile") ->
                 AppNavigationIntent("PROFILE")
-            listOf("ana sayfa", "anasayfa", "ana akis", "akis", "home", "feed").any { words.contains(it) } ->
+            hasAny("ana sayfa", "anasayfa", "ana akis", "akis", "home", "feed") ->
                 AppNavigationIntent("HOME")
             else -> null
         }
