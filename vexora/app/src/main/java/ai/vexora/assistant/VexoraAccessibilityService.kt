@@ -148,7 +148,7 @@ class VexoraAccessibilityService : AccessibilityService() {
         val lines = nodes(root).asSequence()
             .filter { it.isVisibleToUser && !it.isEditable && !isSensitiveField(it) }
             .map { it.text?.toString()?.trim().orEmpty().ifBlank { it.contentDescription?.toString()?.trim().orEmpty() } }
-            .filter { it.length > 1 }
+            .filter { it.length > 1 && !VexoraSafetyRules.isSensitiveDisplayText(it) }
             .distinct()
             .take(60)
             .toList()
@@ -186,6 +186,8 @@ class VexoraAccessibilityService : AccessibilityService() {
                 "Erişilebilirlik işlemi başarısız oldu: ${it.message ?: "bilinmeyen hata"}"
             }
         }
+
+        fun isActive(): Boolean = active != null
 
         fun isFinancialScreenActive(): Boolean {
             val service = active ?: return false
