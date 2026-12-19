@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 status.text = "Sözünü kestin. Yeni komutunu dinliyorum."
             }
             if (intent?.action == VexoraWakeService.ACTION_LISTENING) {
-                status.text = "Mikrofon açık. Ekran kapalıyken de dinliyorum."
+                status.text = "Mikrofon açık. Ekran kapalıyken de, VEXORA demeden komutlarını dinliyorum."
                 return
             }
             if (intent?.action == VexoraWakeService.ACTION_READY) {
