@@ -19,27 +19,27 @@ internal object VexoraMessageCommandParser {
         Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
             .replace("\\p{Mn}+".toRegex(), "")
             .replace("ı", "i")
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\s+"), " ")
             .trim()
 
     fun parse(raw: String): VexoraMessageRequest? {
         val match = Regex(
-            """(?is)^(.+?)\\s+mesaj\\s+(at|gönder|gonder|yaz)\\s*[:,]?\\s*(.*)$"""
+            """(?is)^(.+?)\s+mesaj\s+(at|gönder|gonder|yaz)\s*[:,]?\s*(.*)$"""
         ).find(raw.trim()) ?: return null
 
         var recipient = match.groupValues[1].trim()
         val verb = normalize(match.groupValues[2])
         val message = match.groupValues[3].trim().trimStart(':', ',', ';', '-').trim()
         val prefix = Regex(
-            """(?i)^\\s*(?:lütfen|lutfen)?\\s*whatsapp(?:['’](?:a|tan|dan)|a|tan|dan)?(?:\\s+uygulamasina)?(?:\\s+gir)?\\s*"""
+            """(?i)^\s*(?:lütfen|lutfen)?\s*whatsapp(?:['’](?:a|tan|dan)|a|tan|dan)?(?:\s+uygulamasina)?(?:\s+gir)?\s*"""
         )
         recipient = prefix.replace(recipient, "").trim()
         recipient = recipient.replace(
-            Regex("""(?i)\\s+whatsapp(?:['’]?(?:tan|dan|ta|a))?$"""),
+            Regex("""(?i)\s+whatsapp(?:['’]?(?:tan|dan|ta|a))?$"""),
             ""
         ).trim()
         recipient = recipient.replace(
-            Regex("""(?i)\\s+(?:kişisine|kisina|kişiye|kisiye)$"""),
+            Regex("""(?i)\s+(?:kişisine|kisina|kişiye|kisiye)$"""),
             ""
         ).trim().trim(',', ':', ';', ' ')
         recipient = recipient.replace(Regex("""['’](?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
