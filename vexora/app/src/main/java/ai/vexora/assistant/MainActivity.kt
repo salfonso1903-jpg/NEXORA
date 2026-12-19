@@ -270,6 +270,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private var pendingOwnerCommand: String? = null
     private var pendingWhatsAppDraft: Triple<String, String, Boolean>? = null
+    private var pendingContactCall: String? = null
 
     private fun authenticateOwnerForCommand(command: String) {
         pendingOwnerCommand = command
@@ -485,6 +486,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 openWhatsAppContactDraft(pending.first, pending.second, pending.third) { respond(it) }
             } else {
                 respond("Rehber izni verilmedi. WhatsApp paylaşım ekranında kişiyi kendin seçebilirsin.")
+            }
+        }
+        if (requestCode == 23) {
+            val pending = pendingContactCall
+            pendingContactCall = null
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && !pending.isNullOrBlank()) {
+                openContactCallScreen(pending) { respond(it) }
+            } else {
+                respond("Rehber izni verilmedi. Aramak için kişinin telefon numarasını söyleyebilirsin.")
             }
         }
         if (requestCode == 21) {
@@ -770,7 +780,18 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 setAlarm(userText); return true
             }
             command.startsWith("ara ") || command.startsWith("telefon et ") || command.startsWith("numarayi ara ") -> {
-                dial(userText.substringAfter(' ').filter { it.isDigit() || it == '+' }); return true
+                val target = when {
+                    command.startsWith("telefon et ") -> userText.substringAfter("telefon et ").trim()
+                    command.startsWith("numarayi ara ") -> userText.substringAfter("numarayi ara ").trim()
+                    else -> userText.substringAfter("ara ").trim()
+                }
+                if (target.isBlank()) respond("Kimi veya hangi numarayı aramamı istediğini söyle.")
+                else if (target.all { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }) {
+                    dial(target.filter { it.isDigit() || it == '+' })
+                } else {
+                    openContactCallScreen(target) { respond(it) }
+                }
+                return true
             }
             command.contains("instagram") && (command.contains("reels") || command.contains("reel") || command.contains("kisa video")) -> {
                 openInstagramReels(); return true
@@ -1746,6 +1767,55 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         } else "Bu cihazda alarm uygulaması bulunamadı."
         if (announce) respond(message)
         return message
+    }
+
+    private fun openContactCallScreen(contact: String, onComplete: (String) -> Unit) {
+        if (contact.isBlank()) {
+            onComplete("Aranacak kişinin adını söyle.")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingContactCall = contact
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 23)
+            onComplete("Rehberde $contact kişisini bulmak için izin gerekiyor.")
+            return
+        }
+        try {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val matches = mutableListOf<Pair<String, String>>()
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex).orEmpty()
+                    val number = cursor.getString(numberIndex).orEmpty()
+                    if (name.isNotBlank() && number.isNotBlank() &&
+                        (norm(name) == norm(contact) || norm(name).contains(norm(contact)))) {
+                        if (matches.none { it.second == number }) matches.add(name to number)
+                    }
+                }
+            }
+            if (matches.isEmpty()) {
+                onComplete("$contact kişisini rehberinde bulamadım. Numarasını söyleyerek arayabilirsin.")
+                return
+            }
+            fun dialMatch(match: Pair<String, String>) {
+                val number = match.second.filter { it.isDigit() || it == '+' }
+                startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+                onComplete("${match.first} için arama ekranını açtım. Aramayı sen başlatabilirsin.")
+            }
+            if (matches.size == 1) dialMatch(matches.first())
+            else android.app.AlertDialog.Builder(this)
+                .setTitle("$contact için kişiyi seç")
+                .setItems(matches.map { it.first + " • " + it.second }.toTypedArray()) { _, which -> dialMatch(matches[which]) }
+                .setNegativeButton("İptal", null)
+                .show()
+        } catch (_: Exception) {
+            onComplete("Kişi aranırken rehber okunamadı. Telefon numarasını söyleyerek dene.")
+        }
     }
 
     private fun dial(number: String, announce: Boolean = true): String? {
