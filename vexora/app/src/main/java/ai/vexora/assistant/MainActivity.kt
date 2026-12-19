@@ -47,6 +47,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private val tr = Locale("tr", "TR")
     private var paused = false
     private var continuousMode = false
+    private var awaitingYouTubeChoice = false
     private val listenHandler = Handler(Looper.getMainLooper())
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -639,6 +640,20 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val callPhrase = userText.trim().replace(Regex("(?i)^(hey\\s+)?vexora\\s+"), "")
         val namedCallTarget = Regex("""(?i)^(.+?)['’](?:i|ı)\\s+ara$""")
             .find(callPhrase)?.groupValues?.get(1)?.trim()
+
+        val youtubeIntent = VexoraMediaCommandParser.parseYouTubeMusic(userText)
+        if (youtubeIntent.recognized) {
+            if (youtubeIntent.askForChoice) {
+                awaitingYouTubeChoice = true
+                respond(if (youtubeIntent.isChangeRequest)
+                    "Hangi müziği veya videoyu açmamı istersin?"
+                else
+                    "YouTube'da hangi müziği açmamı istersin?")
+            } else {
+                openYouTubeSearch(youtubeIntent.query.orEmpty())
+            }
+            return true
+        }
 
         fun openSystemPage(action: String, label: String): Boolean {
             return try {
@@ -1514,6 +1529,20 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             respond("Gölge Modu kapatıldı.")
             return
         }
+        if (awaitingYouTubeChoice) {
+            awaitingYouTubeChoice = false
+            val choice = raw.trim().replace(Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+            if (norm(choice) in setOf("iptal", "vazgec", "bosver", "dur")) {
+                respond("Müzik seçimini iptal ettim.")
+            } else if (choice.isBlank()) {
+                awaitingYouTubeChoice = true
+                respond("Hangi müziği veya videoyu açmamı istersin?")
+            } else {
+                openYouTubeSearch(choice)
+            }
+            return
+        }
+        if (tryHandleInstagramSearch(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
         if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
@@ -1755,12 +1784,77 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         return true
     }
 
+    private fun tryHandleInstagramSearch(raw: String): Boolean {
+        val request = VexoraMediaCommandParser.parseInstagramSearch(raw) ?: return false
+        if (request.isUsername) {
+            val profileUrl = "https://www.instagram.com/${request.query}/"
+            val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(profileUrl)).apply {
+                setPackage("com.instagram.android")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                if (appIntent.resolveActivity(packageManager) != null) startActivity(appIntent)
+                else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(profileUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                respond("@${request.query} profil bağlantısını açtım. Hesabın varlığını ve doğru kişi olduğunu Instagram'da kontrol et.")
+                true
+            } catch (_: Exception) {
+                respond("Instagram profilini açamadım. Kullanıcı adını kontrol et.")
+                true
+            }
+        }
+
+        if (!launchApp("instagram", announce = false)) {
+            respond("Instagram yüklü görünmüyor.")
+            return true
+        }
+        if (!VexoraAccessibilityService.isActive()) {
+            respond("Instagram'ı açtım. İsimle arama yapabilmem için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            return true
+        }
+
+        listenHandler.postDelayed({
+            val searchTab = listOf("Ara", "Search", "Keşfet", "Explore")
+                .firstNotNullOfOrNull { label ->
+                    VexoraAccessibilityService.perform("tap_text", label)
+                        .takeIf { norm(it).contains("dokundum") }
+                }
+            if (searchTab == null) {
+                respond("Instagram açıldı ancak arama sekmesini erişilebilir olarak bulamadım. Arama simgesine dokunup tekrar dene.")
+                return@postDelayed
+            }
+            listenHandler.postDelayed({
+                val searchField = listOf("Ara", "Search")
+                    .firstNotNullOfOrNull { label ->
+                        VexoraAccessibilityService.perform("tap_text", label)
+                            .takeIf { norm(it).contains("dokundum") }
+                    }
+                if (searchField == null) {
+                    respond("Instagram arama alanını bulamadım. Arama kutusuna dokunup komutu yeniden söyle.")
+                    return@postDelayed
+                }
+                listenHandler.postDelayed({
+                    val typed = VexoraAccessibilityService.perform("type_text", request.query)
+                    if (!norm(typed).contains("metni yaz")) {
+                        respond("Instagram arama kutusuna yazamadım: $typed")
+                        return@postDelayed
+                    }
+                    listenHandler.postDelayed({
+                        val visible = VexoraAccessibilityService.perform("read_screen", "")
+                        respond("Instagram'da '${request.query}' aramasını yaptım. Sonuçları açtım; aynı isimli hesaplar olabilir, doğru arkadaşını seç. ${visible.take(500)}")
+                    }, 1400L)
+                }, 350L)
+            }, 850L)
+        }, 1200L)
+        return true
+    }
+
     private fun tryHandleInstagramNavigation(raw: String): Boolean {
         val command = norm(raw)
         val mentionsInstagram = command.contains("instagram") || command.contains("insta ")
         val asksForReels = command.contains("reel") || command.contains("reels") ||
             command.contains("kisa video") || command.contains("video akisi")
-        if (!mentionsInstagram || !asksForReels) return false
+        val instagramAlreadyOpen = VexoraAccessibilityService.isForegroundPackage("com.instagram.android")
+        if ((!mentionsInstagram && !instagramAlreadyOpen) || !asksForReels) return false
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/reels/")).apply {
             setPackage("com.instagram.android")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1768,29 +1862,39 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         return try {
             if (intent.resolveActivity(packageManager) != null) {
                 startActivity(intent)
-                respond("Instagram Reels bölümünü açmayı denedim.")
+                respond("Instagram Reels bağlantısını açtım. Instagram uygulama sürümüne göre sayfa yönlendirmesi değişebilir.")
             } else if (launchApp("instagram", announce = false)) {
-                respond("Instagram'ı açtım. Reels bölümüne geçmek için uygulamanın Reels simgesini kullan.")
+                respond("Instagram'ı açtım. Reels bağlantısını uygulama içinde açmayı dene.")
             } else respond("Instagram yüklü görünmüyor.")
             true
         } catch (_: Exception) {
             if (launchApp("instagram", announce = false))
-                respond("Instagram'ı açtım. Reels bölümünü uygulama içinden seçebilirsin.")
+                respond("Instagram'ı açtım. Reels simgesine dokunup bölüme geçebilirsin.")
             else respond("Instagram açılamadı.")
             true
         }
     }
 
     private fun openYouTubeSearch(query: String) {
+        if (query.isBlank()) {
+            awaitingYouTubeChoice = true
+            respond("YouTube'da hangi müziği veya videoyu açmamı istersin?")
+            return
+        }
         val url = "https://www.youtube.com/results?search_query=" + Uri.encode(query)
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.google.android.youtube")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
-            startActivity(intent)
-            respond("YouTube'da $query aramasını açıyorum.")
+            if (appIntent.resolveActivity(packageManager) != null) {
+                startActivity(appIntent)
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            respond("YouTube'da '$query' için sonuçları açtım. Doğru şarkıyı veya videoyu sonuçlardan seçebilirsin.")
         } catch (_: Exception) {
-            respond("YouTube aramasını açamadım.")
+            respond("YouTube aramasını açamadım. YouTube'un yüklü ve güncel olduğundan emin ol.")
         }
     }
 
