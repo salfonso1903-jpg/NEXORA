@@ -36,4 +36,12 @@ class VexoraMessageCommandParserTest {
         val parsed = VexoraMessageCommandParser.parse("SMS ile Ayşe'ye mesaj gönder: Tamam")
         assertEquals("sms", parsed?.channel)
     }
+
+    @Test fun parsesWhatsappTaAndWhatsappTanPhrasing() {
+        val from = VexoraMessageCommandParser.parse("WhatsApp'tan Mehmet'e mesaj at: Geliyorum")
+        val on = VexoraMessageCommandParser.parse("WhatsApp'ta Ahmet'e mesaj yaz: Selam")
+        assertEquals("Mehmet", from?.contact)
+        assertEquals("Ahmet", on?.contact)
+        assertFalse(on?.requestSend ?: true)
+    }
 }
