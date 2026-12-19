@@ -58,6 +58,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private var continuousMode = false
     private var awaitingYouTubeChoice = false
     private var awaitingGoogleSearchChoice = false
+    private var pendingWhatsAppRecipient: String? = null
     private var awaitingVideoDuration = false
     private var pendingVideoDurationShareTarget: String? = null
     private var captureOutputUri: Uri? = null
@@ -963,6 +964,21 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return true
         }
 
+        // A plain title spoken while YouTube is already open is a search request,
+        // not the name of an installed application.
+        if (VexoraAccessibilityService.foregroundPackage() == "com.google.android.youtube") {
+            val searchText = userText.trim().replace(
+                Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), ""
+            ).trim()
+            if (searchText.isNotBlank() && command !in setOf(
+                    "geri", "ana sayfa", "dur", "iptal", "sesi ac", "sesi kapat",
+                    "sonraki", "onceki", "duraklat", "devam et"
+                )) {
+                openYouTubeSearch(searchText)
+                return true
+            }
+        }
+
         val googlePrefixes = listOf(
             "google'a gir ", "google a gir ", "google'da ara ", "google da ara ",
             "google'de ara ", "google de ara ", "google'da ", "google da ",
@@ -1506,6 +1522,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
      */
     private fun tryHandleWhatsAppVoiceCommand(raw: String): Boolean {
         val request = VexoraMessageCommandParser.parse(raw) ?: return false
+        if (request.message.isBlank()) {
+            pendingWhatsAppRecipient = request.contact
+            respond("${request.contact} kişisine ne mesajı göndereyim? Mesajı söyle; önce taslak olarak açıp sana kontrol ettireceğim.")
+            return true
+        }
         val payload = JSONObject()
             .put("contact", request.contact)
             .put("message", request.message)
@@ -1892,6 +1913,28 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         if (cmd in listOf("golge modu kapat", "golge modunu kapat")) {
             prefs.edit().putBoolean("shadow_mode", false).apply()
             respond("Gölge Modu kapatıldı.")
+            return
+        }
+        if (pendingWhatsAppRecipient != null) {
+            val message = raw.trim().replace(
+                Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), ""
+            ).trim()
+            if (norm(message) in setOf("iptal", "vazgec", "bosver", "dur")) {
+                pendingWhatsAppRecipient = null
+                respond("WhatsApp mesajını iptal ettim.")
+            } else if (message.isBlank()) {
+                respond("Ne mesajı yazayım?")
+            } else {
+                val recipient = pendingWhatsAppRecipient!!
+                pendingWhatsAppRecipient = null
+                val payload = JSONObject()
+                    .put("contact", recipient)
+                    .put("message", message)
+                    .put("channel", "whatsapp")
+                    .put("requestSend", false)
+                    .toString()
+                prepareWhatsAppDraft(payload) { respond(it) }
+            }
             return
         }
         if (awaitingYouTubeChoice) {
