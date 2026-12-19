@@ -785,8 +785,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
 
+        // Screen text is shared with the remote model only after the user's
+        // explicit opt-in in VEXORA settings. The accessibility service blocks
+        // recognized banking/payment screens before returning any screen text.
+        val screenContext = if (prefs.getBoolean("share_screen_context", false)) {
+            VexoraAccessibilityService.perform("read_screen", "")
+                .orEmpty()
+                .take(2500)
+        } else ""
         val financialApp = false
-        val screenContext = ""
 
         val prompt = buildString {
             append("KULLANICININ ASIL GÖREVİ: ")
