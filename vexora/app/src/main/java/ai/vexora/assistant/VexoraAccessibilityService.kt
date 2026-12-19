@@ -90,25 +90,52 @@ class VexoraAccessibilityService : AccessibilityService() {
         if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarında otomatik dokunma kapalı."
         if (query.isBlank()) return "Hangi düğmeye dokunmamı istediğini söyle."
         val wanted = normalized(query)
-        val match = nodes(root).firstOrNull { node ->
+        val candidates = nodes(root).filter { node ->
             node.isVisibleToUser && (
                 normalized(node.text) == wanted ||
                 normalized(node.contentDescription) == wanted ||
+                normalized(node.viewIdResourceName) == wanted ||
                 normalized(node.text).contains(wanted) ||
                 normalized(node.contentDescription).contains(wanted) ||
                 normalized(node.viewIdResourceName).contains(wanted)
             )
-        } ?: return "Ekranda '$query' öğesini bulamadım."
-        var target: AccessibilityNodeInfo? = match
-        while (target != null) {
-            if (target.isClickable && target.isEnabled) {
-                return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                    "'$query' öğesine dokundum."
-                else "'$query' öğesine dokunma isteği reddedildi."
-            }
-            target = target.parent
         }
-        return "'$query' bulundu ama dokunulabilir bir öğe değil."
+        if (candidates.isEmpty()) return "Ekranda '$query' öğesini bulamadım."
+
+        // Prefer an exact, clickable match so a caption containing the same word
+        // does not win over the actual navigation control.
+        val ordered = candidates.sortedByDescending { node ->
+            if (normalized(node.text) == wanted || normalized(node.contentDescription) == wanted ||
+                normalized(node.viewIdResourceName) == wanted) 2 else 1
+        }
+        for (match in ordered) {
+            var target: AccessibilityNodeInfo? = match
+            while (target != null) {
+                if (target.isClickable && target.isEnabled) {
+                    if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        return "'$query' öğesine dokundum."
+                    }
+                    break
+                }
+                target = target.parent
+            }
+            // Some app navigation icons expose a label but no clickable node.
+            // A guarded tap on that label's visible bounds is a final fallback.
+            val bounds = android.graphics.Rect()
+            match.getBoundsInScreen(bounds)
+            if (bounds.width() > 4 && bounds.height() > 4) {
+                val path = Path().apply {
+                    moveTo(bounds.exactCenterX(), bounds.exactCenterY())
+                }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+                    .build()
+                if (dispatchGesture(gesture, null, null)) {
+                    return "'$query' öğesine dokunma hareketini gönderdim."
+                }
+            }
+        }
+        return "'$query' bulundu ancak Android dokunma işlemini kabul etmedi."
     }
 
     private fun focusSearchField(): String {
