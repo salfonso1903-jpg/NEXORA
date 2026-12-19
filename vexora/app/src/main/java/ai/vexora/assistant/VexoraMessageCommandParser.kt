@@ -19,7 +19,7 @@ internal object VexoraMessageCommandParser {
         Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
             .replace("\\p{Mn}+".toRegex(), "")
             .replace("ı", "i")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
 
     fun parse(raw: String): VexoraMessageRequest? {
