@@ -15,6 +15,12 @@ internal data class InstagramSearchIntent(
     val isUsername: Boolean
 )
 
+internal data class InAppSearchIntent(
+    val appName: String,
+    val query: String
+)
+
+
 internal object VexoraMediaCommandParser {
     private fun normalize(value: String): String =
         Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
@@ -66,6 +72,19 @@ internal object VexoraMediaCommandParser {
         }
 
         return YouTubeMusicIntent(false, null, false, false)
+    }
+
+    fun parseInAppSearch(raw: String): InAppSearchIntent? {
+        val command = normalize(raw)
+            .replace(Regex("^(hey\\\\s+)?(vexora|veksora)\\\\s*[,;:]?\\\\s*"), "")
+        val match = Regex(
+            """^(.+?)(?:['’](?:da|de|ta|te)|\\\\s+(?:da|de|ta|te))\\\\s+(.+?)\\\\s+(?:ara|bul)$"""
+        ).find(command) ?: return null
+        val app = match.groupValues[1].trim()
+        val query = match.groupValues[2].trim()
+        if (app.isBlank() || query.isBlank()) return null
+        if (app in setOf("instagram", "insta", "youtube", "google", "play store", "google play")) return null
+        return InAppSearchIntent(app, query)
     }
 
     fun parseInstagramSearch(raw: String): InstagramSearchIntent? {
