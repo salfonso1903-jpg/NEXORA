@@ -18,16 +18,25 @@ import java.util.Locale
  * Screen text is read locally and is never forwarded by this service.
  */
 class VexoraAccessibilityService : AccessibilityService() {
+    @Volatile private var lastForegroundPackage: String? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        lastForegroundPackage = runCatching { currentRoot()?.packageName?.toString() }.getOrNull()
         active = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val packageId = event?.packageName?.toString().orEmpty()
+        if (packageId.isNotBlank() && packageId != packageName) {
+            lastForegroundPackage = packageId
+        }
+    }
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         if (active === this) active = null
+        lastForegroundPackage = null
         super.onDestroy()
     }
 
@@ -86,7 +95,8 @@ class VexoraAccessibilityService : AccessibilityService() {
                 normalized(node.text) == wanted ||
                 normalized(node.contentDescription) == wanted ||
                 normalized(node.text).contains(wanted) ||
-                normalized(node.contentDescription).contains(wanted)
+                normalized(node.contentDescription).contains(wanted) ||
+                normalized(node.viewIdResourceName).contains(wanted)
             )
         } ?: return "Ekranda '$query' öğesini bulamadım."
         var target: AccessibilityNodeInfo? = match
@@ -242,16 +252,17 @@ class VexoraAccessibilityService : AccessibilityService() {
 
         fun isActive(): Boolean = active != null
 
-        fun foregroundPackage(): String? = runCatching {
-            active?.currentRoot()?.packageName?.toString()
-        }.getOrNull()
-
-        fun isForegroundPackage(packageName: String): Boolean {
-            val service = active ?: return false
+        fun foregroundPackage(): String? {
+            val service = active ?: return null
             return runCatching {
-                service.currentRoot()?.packageName?.toString() == packageName
-            }.getOrDefault(false)
+                service.currentRoot()?.packageName?.toString()
+                    ?.takeIf { it.isNotBlank() && it != service.packageName }
+                    ?: service.lastForegroundPackage
+            }.getOrNull()
         }
+
+        fun isForegroundPackage(packageName: String): Boolean =
+            foregroundPackage() == packageName
 
         fun isFinancialScreenActive(): Boolean {
             val service = active ?: return false
