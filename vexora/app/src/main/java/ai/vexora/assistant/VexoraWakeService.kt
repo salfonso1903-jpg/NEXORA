@@ -158,20 +158,6 @@ class VexoraWakeService : Service() {
             if (minBytes <= 0) error("Mikrofon bu ses biçimini desteklemiyor.")
 
             while (running) {
-                // Keep the input device released while VEXORA is speaking. Do not
-                // recreate AudioRecord until TTS completes; this avoids a hot loop
-                // that repeatedly opens/closes the microphone during every reply.
-                if (waitingForResponse) {
-                    if (recorder != null) {
-                        runCatching { recorder.stop() }
-                        recorder.release()
-                        recorder = null
-                        activeRecorder = null
-                    }
-                    Thread.sleep(100)
-                    continue
-                }
-
                 if (recorder == null) {
                     val created = AudioRecord(
                         MediaRecorder.AudioSource.VOICE_RECOGNITION,
