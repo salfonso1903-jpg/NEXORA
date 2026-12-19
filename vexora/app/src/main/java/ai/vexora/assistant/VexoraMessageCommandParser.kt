@@ -22,6 +22,21 @@ internal object VexoraMessageCommandParser {
             .replace(Regex("\\s+"), " ")
             .trim()
 
+    fun isRecipientPromptRequest(raw: String): Boolean {
+        val command = normalize(raw)
+            .replace("'", " ")
+            .replace("’", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val withoutChannel = command.replace(
+            Regex("""^(?:whatsapp|whats app)(?:\\s+(?:ta|da|dan|tan|a|de|te))?\\s+"""),
+            ""
+        ).trim()
+        return Regex("""^(?:(?:su|bu)\\s+)?kisiye\\s+mesaj\\s+(?:gonder|at|yaz)$""")
+            .matches(withoutChannel) ||
+            Regex("""^(?:whatsapp\\s+)?mesaj\\s+(?:gonder|at|yaz)$""").matches(command)
+    }
+
     fun parse(raw: String): VexoraMessageRequest? {
         val match = Regex(
             """(?is)^(.+?)\s+mesaj\s+(at|gönder|gonder|yaz)\s*[:,]?\s*(.*)$"""
@@ -46,7 +61,7 @@ internal object VexoraMessageCommandParser {
 
         if (recipient.isBlank()) return null
         val normalizedRecipient = normalize(recipient)
-        if (normalizedRecipient in setOf("bu kisi", "su kisi", "birine", "kisi")) return null
+        if (normalizedRecipient in setOf("bu kisi", "su kisi", "su", "bu", "birine", "biri", "kisi")) return null
 
         val channel = if (normalize(raw).contains("sms")) "sms" else "whatsapp"
         return VexoraMessageRequest(
