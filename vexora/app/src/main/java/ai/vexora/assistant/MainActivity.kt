@@ -1100,7 +1100,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 listOf(step)
             )
         } else {
-            prepareWhatsAppDraft(payload, { feedback -> respond(feedback) }, request.requestSend)
+            prepareWhatsAppDraft(payload, requestSend = request.requestSend) { feedback -> respond(feedback) }
         }
         return true
     }
@@ -1149,8 +1149,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun prepareWhatsAppDraft(
         payload: String,
-        onComplete: (String) -> Unit,
-        requestSend: Boolean = false
+        requestSend: Boolean = false,
+        onComplete: (String) -> Unit
     ) {
         val request = runCatching { JSONObject(payload) }.getOrNull()
         val contact = request?.optString("contact")?.trim().orEmpty()
