@@ -792,7 +792,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                     val submitted = VexoraAccessibilityService.perform("submit_search", "")
                     listenHandler.postDelayed({
                         if (autoOpenFirstResult) {
-                            val opened = VexoraAccessibilityService.perform("tap_first_result", "")
+                            val opened = VexoraAccessibilityService.perform("tap_first_result", query)
                             respond(if (norm(opened).contains("ilk arama sonucunu actim") ||
                                 norm(opened).contains("ilk arama sonucuna dokunma hareketini"))
                                 "$appName içinde '$query' aramasının ilk sonucunu açtım. $opened"
@@ -2720,7 +2720,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             if (autoOpenFirstResult && VexoraAccessibilityService.isActive()) {
                 status.text = "YouTube'da '$query' aranıyor; ilk sonuç açılacak."
                 listenHandler.postDelayed({
-                    val opened = VexoraAccessibilityService.perform("tap_first_result", "")
+                    val opened = VexoraAccessibilityService.perform("tap_first_result", query)
                     respond(if (norm(opened).contains("ilk arama sonucunu actim") ||
                         norm(opened).contains("ilk arama sonucuna dokunma hareketini"))
                         "YouTube'da '$query' aramasının ilk sonucunu açtım. $opened"
