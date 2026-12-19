@@ -1,0 +1,39 @@
+package ai.vexora.assistant
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VexoraMessageCommandParserTest {
+    @Test fun parsesWhatsappMessageAndMarksExplicitSend() {
+        val parsed = VexoraMessageCommandParser.parse("WhatsApp'a gir Ahmet'e mesaj gönder: Merhaba, nasılsın?")
+        assertEquals("Ahmet", parsed?.contact)
+        assertEquals("Merhaba, nasılsın?", parsed?.message)
+        assertEquals("whatsapp", parsed?.channel)
+        assertTrue(parsed?.requestSend == true)
+    }
+
+    @Test fun parsesContactMessageWithoutSayingWhatsapp() {
+        val parsed = VexoraMessageCommandParser.parse("Elif'e mesaj at: Eve geliyorum")
+        assertEquals("Elif", parsed?.contact)
+        assertEquals("Eve geliyorum", parsed?.message)
+        assertTrue(parsed?.requestSend == true)
+    }
+
+    @Test fun parsesMessageDraftWithoutSending() {
+        val parsed = VexoraMessageCommandParser.parse("Mehmet'e mesaj yaz: Toplantı saat kaçta?")
+        assertEquals("Mehmet", parsed?.contact)
+        assertFalse(parsed?.requestSend ?: true)
+    }
+
+    @Test fun rejectsMissingRecipientOrMessage() {
+        assertEquals(null, VexoraMessageCommandParser.parse("mesaj gönder: Merhaba"))
+        assertEquals(null, VexoraMessageCommandParser.parse("Ahmet'e mesaj gönder"))
+    }
+
+    @Test fun detectsSmsChannel() {
+        val parsed = VexoraMessageCommandParser.parse("SMS ile Ayşe'ye mesaj gönder: Tamam")
+        assertEquals("sms", parsed?.channel)
+    }
+}
