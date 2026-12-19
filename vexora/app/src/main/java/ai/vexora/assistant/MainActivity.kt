@@ -406,12 +406,12 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
         val summary = buildString {
             append("Mikrofon: " + if (audioReady) "Açık" else "Kapalı")
-            append("\\nRehber: " + if (contactsReady) "İzin verildi" else "İzin verilmedi (mesaj kişisi bulmak için)")
-            append("\\nTelefon kontrolü: " + if (accessibilityReady) "Etkin" else "Etkin değil")
-            append("\\nBildirim okuma: " + if (notificationsReady) "Etkin" else "Etkin değil")
-            append("\\nÇevrim içi AI: " + if (cloudReady) "Açık (API ücreti doğabilir)" else "Kapalı (ücretsiz yerel mod)")
-            append("\\nEkran metni paylaşımı: " + if (screenShareReady) "Açık" else "Kapalı")
-            append("\\n\\nTelefon kontrolü için Erişilebilirlik hizmetini Android ayarlarından sen açmalısın. Bildirim okumak için bildirim erişimi gerekir. Çevrim içi AI ve ekran paylaşımı ayrı, isteğe bağlı izinlerdir.")
+            append("\nRehber: " + if (contactsReady) "İzin verildi" else "İzin verilmedi (mesaj kişisi bulmak için)")
+            append("\nTelefon kontrolü: " + if (accessibilityReady) "Etkin" else "Etkin değil")
+            append("\nBildirim okuma: " + if (notificationsReady) "Etkin" else "Etkin değil")
+            append("\nÇevrim içi AI: " + if (cloudReady) "Açık (API ücreti doğabilir)" else "Kapalı (ücretsiz yerel mod)")
+            append("\nEkran metni paylaşımı: " + if (screenShareReady) "Açık" else "Kapalı")
+            append("\n\nTelefon kontrolü için Erişilebilirlik hizmetini Android ayarlarından sen açmalısın. Bildirim okumak için bildirim erişimi gerekir. Çevrim içi AI ve ekran paylaşımı ayrı, isteğe bağlı izinlerdir.")
         }
 
         android.app.AlertDialog.Builder(this)
