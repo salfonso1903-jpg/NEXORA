@@ -1908,6 +1908,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (tryHandleInstagramSearch(raw)) return
+        if (tryHandleSocialContentNavigation(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
         if (handleMediaDeviceCommand(raw)) return
         if (tryHandleWhatsAppVoiceCommand(raw)) return
@@ -2274,6 +2275,65 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }, 850L)
         }, 1200L)
         return true
+    }
+
+    private fun tryHandleSocialContentNavigation(raw: String): Boolean {
+        val command = norm(raw)
+        val instagramOpen = VexoraAccessibilityService.isForegroundPackage("com.instagram.android")
+        val whatsappOpen = VexoraAccessibilityService.isForegroundPackage("com.whatsapp")
+        val asksStory = command.contains("hikaye") || command.contains("story") || command.contains("stories")
+        val asksStatus = command.contains("durum") || command.contains("updates") || command.contains("guncellemeler")
+        val asksToView = command.contains("ac") || command.contains("bak") ||
+            command.contains("goster") || command.contains("izle") || command.contains("gec")
+
+        if (asksStory && asksToView &&
+            (command.contains("instagram") || command.contains("insta") || instagramOpen || command.contains("facebook"))) {
+            val app = if (command.contains("facebook")) "facebook" else "instagram"
+            val pkg = if (app == "facebook") "com.facebook.katana" else "com.instagram.android"
+            if (!VexoraAccessibilityService.isForegroundPackage(pkg) && !launchApp(app, announce = false)) {
+                respond("$app uygulamasını bulamadım.")
+                return true
+            }
+            if (!VexoraAccessibilityService.isActive()) {
+                respond("$app uygulamasını açtım. Hikâyeleri otomatik açmak için VEXORA telefon kontrolünü Erişilebilirlik ayarlarından etkinleştir.")
+                return true
+            }
+            listenHandler.postDelayed({
+                val labels = if (app == "facebook")
+                    listOf("Hikayeler", "Stories", "Your story", "Story")
+                else
+                    listOf("Hikayeler", "Stories", "Your story", "Story")
+                val opened = labels.firstNotNullOfOrNull { label ->
+                    VexoraAccessibilityService.perform("tap_text", label)
+                        .takeIf { norm(it).contains("dokundum") }
+                }
+                respond(if (opened != null) "$app hikâye bölümünü açtım."
+                    else "$app açıldı ama Hikâyeler düğmesini erişilebilir metin olarak bulamadım. Hikâye halkasına dokunup seçebilirsin.")
+            }, 1100L)
+            return true
+        }
+
+        if (asksStatus && asksToView && (command.contains("whatsapp") || whatsappOpen)) {
+            if (!whatsappOpen && !launchApp("whatsapp", announce = false)) {
+                respond("WhatsApp yüklü görünmüyor.")
+                return true
+            }
+            if (!VexoraAccessibilityService.isActive()) {
+                respond("WhatsApp'ı açtım. Durumları otomatik açmak için VEXORA telefon kontrolünü Erişilebilirlik ayarlarından etkinleştir.")
+                return true
+            }
+            listenHandler.postDelayed({
+                val labels = listOf("Güncellemeler", "Updates", "Durum", "Status")
+                val opened = labels.firstNotNullOfOrNull { label ->
+                    VexoraAccessibilityService.perform("tap_text", label)
+                        .takeIf { norm(it).contains("dokundum") }
+                }
+                respond(if (opened != null) "WhatsApp Güncellemeler/Durum sekmesini açtım."
+                    else "WhatsApp açıldı ama Durum sekmesini bulamadım. Uygulama arayüzünden Güncellemeler'i seçebilirsin.")
+            }, 1100L)
+            return true
+        }
+        return false
     }
 
     private fun tryHandleInstagramNavigation(raw: String): Boolean {
