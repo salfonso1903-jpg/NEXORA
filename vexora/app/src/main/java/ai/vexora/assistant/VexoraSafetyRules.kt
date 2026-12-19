@@ -21,7 +21,7 @@ internal object VexoraSafetyRules {
         "vakif", "halkbank", "qnb", "denizbank", "kuveyt", "albaraka", "enpara",
         "papara", "ininal", "paycell", "tosla", "finans", "wallet", "payment",
         "odeme", "teb", "hsbc", "sekerbank", "fibabanka", "odeabank", "aktifbank",
-        "burgan", "alternatifbank", "anadolubank", "turkishbank", "ing"
+        "burgan", "alternatifbank", "anadolubank", "turkishbank", "ingbank"
     )
 
     private val financialScreenMarkers = listOf(
