@@ -44,7 +44,7 @@ internal object VexoraMessageCommandParser {
         ).trim().trim(',', ':', ';', ' ')
         recipient = recipient.replace(Regex("""['’](?:ye|ya|e|a)$""", RegexOption.IGNORE_CASE), "").trim()
 
-        if (recipient.isBlank() || message.isBlank()) return null
+        if (recipient.isBlank()) return null
         val normalizedRecipient = normalize(recipient)
         if (normalizedRecipient in setOf("bu kisi", "su kisi", "birine", "kisi")) return null
 
