@@ -964,12 +964,16 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
 
         val googlePrefixes = listOf(
-            "google'da ara ", "google da ara ", "google'de ara ", "google de ara ",
-            "google ara ", "internette ara ", "internette bul ", "webde ara "
+            "google'a gir ", "google a gir ", "google'da ara ", "google da ara ",
+            "google'de ara ", "google de ara ", "google'da ", "google da ",
+            "google'de ", "google de ", "google ara ", "internette ara ",
+            "internette bul ", "webde ara "
         )
         val googlePrefix = googlePrefixes.firstOrNull { command.startsWith(it) }
         if (googlePrefix != null) {
-            googleSearch(command.removePrefix(googlePrefix).trim())
+            val query = command.removePrefix(googlePrefix)
+                .removePrefix("ara ").removeSuffix(" ara").removeSuffix(" bul").trim()
+            googleSearch(query)
             return true
         }
 
