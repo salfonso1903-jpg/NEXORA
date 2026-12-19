@@ -823,7 +823,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
             val allowedActions = setOf(
                 "open_app", "home", "volume_up", "volume_down", "media_play", "media_pause",
-                "media_next", "media_previous", "dial", "set_alarm", "whatsapp_draft"
+                "media_next", "media_previous", "dial", "set_alarm", "whatsapp_draft",
+                "back", "recents", "notifications", "quick_settings",
+                "scroll_up", "scroll_down", "read_screen", "tap_text", "type_text"
             )
             if (action !in allowedActions) {
                 finishAppAgentTask(originalTask, history, combineAgentFeedback(
@@ -1435,24 +1437,25 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 status.text = "Hazırım. Komut vermek için mikrofona dokun."
             }
             cmd in listOf("geri", "geri git", "geri don", "onceki sayfa") ->
-                respond("Başka uygulamada geri tuşunu uzaktan tetiklemek Android tarafından normal uygulamalara açılan bir yetki değildir.")
+                respond(VexoraAccessibilityService.perform("back"))
             cmd in listOf("ana ekran", "ana ekrana don", "ana sayfa", "ana ekrana git") ->
-                respond(openHomeScreen())
+                respond(VexoraAccessibilityService.perform("home"))
             cmd.contains("son uygulamalar") || cmd == "uygulama degistir" ->
-                respond("Son uygulamalar ekranı Android tarafından normal uygulamalara uzaktan açtırılmaz. Sistem gezinme hareketini kullan.")
+                respond(VexoraAccessibilityService.perform("recents"))
             cmd.contains("bildirimleri ac") || cmd.contains("bildirim paneli") ->
-                respond("Bildirim panelini uzaktan açamıyorum. Ekranın üstünden aşağı kaydırabilirsin.")
+                respond(VexoraAccessibilityService.perform("notifications"))
             cmd.contains("hizli ayarlari ac") || cmd.contains("hizli ayarlar") ->
-                respond("Hızlı ayarlar panelini uzaktan açamıyorum. Ekranın üstünden iki kez aşağı kaydırabilirsin.")
+                respond(VexoraAccessibilityService.perform("quick_settings"))
             cmd.contains("asagi kaydir") || cmd == "kaydir asagi" ->
-                respond("Başka uygulamada genel kaydırma Android tarafından normal uygulamalara açılmaz.")
+                respond(VexoraAccessibilityService.perform("scroll_down"))
             cmd.contains("yukari kaydir") || cmd == "kaydir yukari" || cmd == "kaydir" ->
-                respond("Başka uygulamada genel kaydırma Android tarafından normal uygulamalara açılmaz.")
+                respond(VexoraAccessibilityService.perform("scroll_up"))
             cmd.startsWith("ekrani oku") || cmd == "ne yaziyor" || cmd == "sayfayi oku" ->
-                respond("Ekranı otomatik okuyamam. Metni kopyalayıp VEXORA'ya yapıştır veya Android paylaş menüsünden paylaş.")
-            cmd.startsWith("tikla ") || cmd.startsWith("bas ") || cmd.startsWith("sec ") ||
-                cmd.startsWith("ekrandaki ") || cmd.startsWith("yaz ") || cmd.startsWith("metin yaz ") ->
-                respond("Başka uygulamaya dokunma veya yazı yazma Android'in erişilebilirlik ya da sistem yetkisini gerektirir. VEXORA bu izni kullanmaz.")
+                respond(VexoraAccessibilityService.perform("read_screen"))
+            cmd.startsWith("tikla ") || cmd.startsWith("bas ") || cmd.startsWith("sec ") ->
+                respond(VexoraAccessibilityService.perform("tap_text", commandText.substringAfter(' ').trim()))
+            cmd.startsWith("metin yaz ") || cmd.startsWith("yazi yaz ") || cmd.startsWith("yaz ") ->
+                respond(VexoraAccessibilityService.perform("type_text", commandText.substringAfter(' ').trim()))
             cmd.startsWith("youtube'dan muzik ac") || cmd.startsWith("youtube dan muzik ac") ||
                 cmd.startsWith("youtube muzik ac") || cmd.startsWith("youtube'da muzik ac") -> {
                 val query = raw.substringAfter("aç", "").trim().ifBlank { "müzik" }
