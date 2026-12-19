@@ -101,6 +101,22 @@ class VexoraAccessibilityService : AccessibilityService() {
         return "'$query' bulundu ama dokunulabilir bir öğe değil."
     }
 
+    private fun focusSearchField(): String {
+        val root = currentRoot() ?: return "Aktif ekranda arama alanı bulamadım."
+        if (isFinancialScreen(root)) return "Güvenlik için finans ekranlarında arama alanına otomatik odaklanmıyorum."
+        val fields = nodes(root).filter { it.isVisibleToUser && it.isEditable && it.isEnabled && !isSensitiveField(it) }
+        if (fields.isEmpty()) return "Ekranda erişilebilir bir arama kutusu bulamadım."
+        val target = fields.firstOrNull {
+            val descriptor = normalized(fieldDescriptor(it))
+            descriptor.contains("ara") || descriptor.contains("search") ||
+                descriptor.contains("query") || descriptor.contains("bul")
+        } ?: fields.first()
+        if (target.isFocused) return "Arama alanı zaten hazır."
+        return if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            "Arama alanına odaklandım."
+        else "Arama alanına odaklanamadım."
+    }
+
     private fun typeText(text: String): String {
         val root = currentRoot() ?: return "Aktif ekranda yazı alanı bulamadım."
         if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarına otomatik metin yazmıyorum."
@@ -229,6 +245,7 @@ class VexoraAccessibilityService : AccessibilityService() {
                 "back", "home", "recents", "notifications", "quick_settings" -> global(action)
                 "tap_text" -> clickText(value)
                 "type_text" -> typeText(value)
+                "focus_search_field" -> focusSearchField()
                 "scroll_down" -> scroll("down")
                 "scroll_up" -> scroll("up")
                 "read_screen" -> readScreen()
