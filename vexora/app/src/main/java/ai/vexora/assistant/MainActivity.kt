@@ -1863,16 +1863,34 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             if (intent.resolveActivity(packageManager) != null) {
                 startActivity(intent)
                 respond("Instagram Reels bağlantısını açtım. Instagram uygulama sürümüne göre sayfa yönlendirmesi değişebilir.")
-            } else if (launchApp("instagram", announce = false)) {
-                respond("Instagram'ı açtım. Reels bağlantısını uygulama içinde açmayı dene.")
-            } else respond("Instagram yüklü görünmüyor.")
+            } else {
+                openInstagramReelsByUiFallback()
+            }
             true
         } catch (_: Exception) {
-            if (launchApp("instagram", announce = false))
-                respond("Instagram'ı açtım. Reels simgesine dokunup bölüme geçebilirsin.")
-            else respond("Instagram açılamadı.")
+            openInstagramReelsByUiFallback()
             true
         }
+    }
+
+    private fun openInstagramReelsByUiFallback() {
+        if (!launchApp("instagram", announce = false)) {
+            respond("Instagram yüklü görünmüyor.")
+            return
+        }
+        if (!VexoraAccessibilityService.isActive()) {
+            respond("Instagram'ı açtım. Reels'e otomatik geçmek için VEXORA telefon kontrolünü Android Erişilebilirlik ayarlarından etkinleştir.")
+            return
+        }
+        listenHandler.postDelayed({
+            val clicked = listOf("Reels", "Reel", "Kısa videolar", "Short videos")
+                .firstNotNullOfOrNull { label ->
+                    VexoraAccessibilityService.perform("tap_text", label)
+                        .takeIf { norm(it).contains("dokundum") }
+                }
+            respond(if (clicked != null) "Instagram Reels sekmesini açtım."
+                else "Instagram açıldı ancak Reels düğmesini ekranda bulamadım. Reels simgesine dokunup seçebilirsin.")
+        }, 1100L)
     }
 
     private fun openYouTubeSearch(query: String) {
