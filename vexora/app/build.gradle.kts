@@ -16,6 +16,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // The Android runtime uses native libraries from lib/<abi>. Keep desktop
+    // JNI bundles (Windows/macOS/Linux) out of the APK to avoid unnecessary size.
+    packaging {
+        resources {
+            excludes += "sherpa-onnx/native/**"
+        }
+    }
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
