@@ -541,7 +541,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private fun createCaptureOutput(isVideo: Boolean): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME,
-                "VEXORA_\${System.currentTimeMillis()}.\${if (isVideo) "mp4" else "jpg"}")
+                "VEXORA_${System.currentTimeMillis()}.${if (isVideo) "mp4" else "jpg"}")
             put(MediaStore.MediaColumns.MIME_TYPE, if (isVideo) "video/mp4" else "image/jpeg")
             if (Build.VERSION.SDK_INT >= 29) {
                 put(
@@ -602,7 +602,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             shareAfterCapture = false
             pendingMediaShareTarget = null
             runCatching { contentResolver.delete(output, null, null) }
-            respond("Kamera açılamadı: \${it.message ?: "bilinmeyen hata"}")
+            respond("Kamera açılamadı: ${it.message ?: "bilinmeyen hata"}")
         }
     }
 
@@ -687,7 +687,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         try {
             if (targetPackage != null) {
                 startActivity(Intent(share).setPackage(targetPackage))
-                respond("\${requestedTarget} açıldı. Gönderiyi, hikâyeyi veya durumu seçip son Paylaş/Gönder onayını sen ver.")
+                respond("${requestedTarget} açıldı. Gönderiyi, hikâyeyi veya durumu seçip son Paylaş/Gönder onayını sen ver.")
             } else {
                 startActivity(Intent.createChooser(share, "Fotoğraf/video paylaş"))
                 respond("Paylaşım menüsünü açtım. Uygulamayı ve alıcıyı seç; son Gönder/Paylaş onayı sende.")
@@ -714,23 +714,23 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            respond("\${sayLabel} aramasını açtım: $query. Sonuçlardan uygun bağlantıyı seçebilirsin.")
+            respond("${sayLabel} aramasını açtım: $query. Sonuçlardan uygun bağlantıyı seçebilirsin.")
         }.onFailure { respond("Arama ekranı açılamadı.") }
     }
 
     private fun searchInsideInstalledApp(appName: String, query: String) {
         if (query.isBlank()) {
-            respond("\${appName} içinde ne arayayım?")
+            respond("${appName} içinde ne arayayım?")
             return
         }
         if (!VexoraAccessibilityService.isActive()) {
             if (launchApp(appName, announce = false)) {
-                respond("\${appName} uygulamasını açtım. Uygulama içinde otomatik arama için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
-            } else respond("\${appName} uygulamasını bulamadım.")
+                respond("${appName} uygulamasını açtım. Uygulama içinde otomatik arama için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            } else respond("${appName} uygulamasını bulamadım.")
             return
         }
         if (!launchApp(appName, announce = false)) {
-            respond("\${appName} uygulamasını bulamadım.")
+            respond("${appName} uygulamasını bulamadım.")
             return
         }
         listenHandler.postDelayed({
@@ -738,10 +738,6 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             val clicked = candidates.firstNotNullOfOrNull { label ->
                 VexoraAccessibilityService.perform("tap_text", label)
                     .takeIf { norm(it).contains("dokundum") }
-            }
-            if (clicked == null && !VexoraAccessibilityService.isForegroundPackage(appPackageFor(appName).orEmpty())) {
-                respond("\${appName} arama ekranına geçemedim. Uygulamanın arama sekmesini açıp komutu tekrar söyle.")
-                return@postDelayed
             }
             listenHandler.postDelayed({
                 val field = listOf("Ara", "Search", "Search here", "Arama")
@@ -754,10 +750,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                     if (norm(typed).contains("metni yaz")) {
                         listenHandler.postDelayed({
                             val screen = VexoraAccessibilityService.perform("read_screen", "")
-                            respond("\${appName} içinde '\${query}' aramasını yaptım. Sonuçları kontrol et. \${screen.take(350)}")
+                            respond("${appName} içinde '${query}' aramasını yaptım. Sonuçları kontrol et. ${screen.take(350)}")
                         }, 1100L)
                     } else {
-                        respond("\${appName} arama alanına yazamadım. \${typed}")
+                        respond("${appName} arama alanına yazamadım. ${typed}")
                     }
                 }, if (field == null) 500L else 250L)
             }, 650L)
@@ -926,6 +922,43 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return true
         }
 
+        val inAppSearch = VexoraMediaCommandParser.parseInAppSearch(userText)
+        if (inAppSearch != null) {
+            searchInsideInstalledApp(inAppSearch.appName, inAppSearch.query)
+            return true
+        }
+
+        val googlePrefixes = listOf(
+            "google'da ara ", "google da ara ", "google'de ara ", "google de ara ",
+            "google ara ", "internette ara ", "internette bul ", "webde ara "
+        )
+        val googlePrefix = googlePrefixes.firstOrNull { command.startsWith(it) }
+        if (googlePrefix != null) {
+            googleSearch(command.removePrefix(googlePrefix).trim())
+            return true
+        }
+
+        val filmPrefixes = listOf(
+            "film ara " to "film",
+            "film izle " to "film izleme seçenekleri",
+            "dizi ara " to "dizi",
+            "dizi izle " to "dizi izleme seçenekleri",
+            "belgesel ara " to "belgesel"
+        )
+        val filmPrefix = filmPrefixes.firstOrNull { command.startsWith(it.first) }
+        if (filmPrefix != null || command in setOf("film ara", "film izle", "dizi ara", "dizi izle", "belgesel ara")) {
+            val prefix = filmPrefix?.first ?: command
+            val kind = filmPrefix?.second ?: "film"
+            val title = command.removePrefix(prefix).trim()
+            if (title.isBlank()) {
+                awaitingGoogleSearchChoice = true
+                respond("Hangi $kind için arama yapayım?")
+            } else {
+                googleSearch("$title $kind", "Film/dizi")
+            }
+            return true
+        }
+
         fun openSystemPage(action: String, label: String): Boolean {
             return try {
                 startActivity(Intent(action))
@@ -1029,11 +1062,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             command.startsWith("internette ara ") || command.startsWith("google da ara ") ||
                 command.startsWith("webde ara ") || command.startsWith("internette bul ") -> {
                 val query = command.substringAfter(" ara ", "").ifBlank { command.substringAfter("internette bul ", "") }.trim()
-                if (query.isBlank()) respond("Ne aramamı istediğini söyle.")
-                else try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
-                    respond("İnternette $query aramasını açtım.")
-                } catch (_: Exception) { respond("İnternet araması açılamadı.") }
+                googleSearch(query)
                 return true
             }
             command.startsWith("haritada ara ") || command.startsWith("haritada bul ") ||
@@ -1813,8 +1842,19 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (awaitingGoogleSearchChoice) {
+            awaitingGoogleSearchChoice = false
+            val choice = raw.trim().replace(Regex("(?i)^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+            if (norm(choice) in setOf("iptal", "vazgec", "bosver", "dur")) {
+                respond("Arama isteğini iptal ettim.")
+            } else {
+                googleSearch(choice)
+            }
+            return
+        }
         if (tryHandleInstagramSearch(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
+        if (handleMediaDeviceCommand(raw)) return
         if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
         if (runOfflineAssistant(raw)) return
@@ -2020,6 +2060,58 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             respond("Instagram Reels açılamadı. Instagram'ın yüklü ve güncel olduğundan emin ol.")
         }
+    }
+
+    private fun handleMediaDeviceCommand(raw: String): Boolean {
+        val command = VexoraCommandRules.normalize(raw)
+            .removePrefix("hey vexora ").removePrefix("hey veksora ")
+            .removePrefix("vexora ").removePrefix("veksora ").trim()
+
+        val target = when {
+            command.contains("whatsapp") || command.contains("durum") -> "whatsapp"
+            command.contains("instagram") || command.contains("story") || command.contains("hikaye") -> "instagram"
+            command.contains("telegram") -> "telegram"
+            command.contains("facebook") -> "facebook"
+            command.contains("messenger") -> "messenger"
+            command.contains("tiktok") -> "tiktok"
+            command.contains("gmail") -> "gmail"
+            else -> null
+        }
+        val asksToShare = command.contains("paylas") || command.contains("gonder") ||
+            command.contains("yukle") || command.contains("hikayeye") || command.contains("duruma")
+        val isVideo = command.contains("video")
+        val isPhoto = command.contains("fotograf") || command.contains("resim") || command.contains("foto ")
+        val asksToCapture = command.contains("cek") || command.contains("kaydet") ||
+            command.contains("kayit al") || command.contains("kamerayi ac") || command == "kamera ac"
+
+        if (asksToCapture && isVideo) {
+            openCameraCapture(isVideo = true, shareTarget = if (asksToShare) target else null)
+            return true
+        }
+        if (asksToCapture && (isPhoto || command in setOf("kamera ac", "kamerayi ac", "fotograf makinesini ac"))) {
+            openCameraCapture(isVideo = false, shareTarget = if (asksToShare) target else null)
+            return true
+        }
+        if (asksToShare && (isPhoto || isVideo || command.contains("story") ||
+                command.contains("hikaye") || command.contains("durum"))) {
+            openMediaPickerForShare(if (isVideo) "video/*" else "image/*", target)
+            return true
+        }
+        if (command in setOf("galeriyi ac", "fotograflarimi ac", "fotograflari goster", "resimlerimi ac")) {
+            openGalleryPicker(video = false)
+            respond("Fotoğraf galerisi açıldı.")
+            return true
+        }
+        if (command in setOf("videolarimi ac", "videolari goster", "video galerimi ac")) {
+            openGalleryPicker(video = true)
+            respond("Video galerisi açıldı.")
+            return true
+        }
+        if (command in setOf("medya paylas", "dosya paylas", "paylasim yap")) {
+            openMediaPickerForShare("*/*", target)
+            return true
+        }
+        return false
     }
 
     private fun launchApp(query: String, announce: Boolean = true): Boolean {
