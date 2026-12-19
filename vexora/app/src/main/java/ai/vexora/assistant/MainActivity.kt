@@ -429,7 +429,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             append("\nBildirim okuma: " + if (notificationsReady) "Etkin" else "Etkin değil")
             append("\nÇevrim içi AI: " + if (cloudReady) "Açık (API ücreti doğabilir)" else "Kapalı (ücretsiz yerel mod)")
             append("\nEkran metni paylaşımı: " + if (screenShareReady) "Açık" else "Kapalı")
-            append("\n\nTelefon kontrolü için Erişilebilirlik hizmetini Android ayarlarından sen açmalısın. Bildirim okumak için bildirim erişimi gerekir. Çevrim içi AI ve ekran paylaşımı ayrı, isteğe bağlı izinlerdir.")
+            append("\n\nUygulama içindeki düğmelere basmak, menüler arasında geçmek ve yazı alanlarını kullanmak için Android > Erişilebilirlik > İndirilen uygulamalar > VEXORA telefon kontrolü hizmetini aç. Bildirim okuma ayrı izindir. Çevrim içi AI ve ekran metnini paylaşma ayrı, isteğe bağlı ayarlardır.")
         }
 
         android.app.AlertDialog.Builder(this)
@@ -2234,6 +2234,15 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString() }
                 .getOrDefault(normalizedQuery)
         } ?: packageManager.getApplicationLabel(match!!).toString()
+        // Remember the last app opened by voice so VEXORA can explain the missing
+        // Accessibility requirement when the user immediately gives an in-app command.
+        val targetPackage = direct?.first ?: match?.packageName
+        if (!targetPackage.isNullOrBlank()) {
+            prefs.edit()
+                .putString("last_opened_app_package", targetPackage)
+                .putString("last_opened_app_label", label)
+                .apply()
+        }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launch)
         if (announce) respond("$label uygulamasını açıyorum.")
@@ -2245,25 +2254,35 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
      * It deliberately uses the local Accessibility bridge and needs no cloud API.
      */
     private fun tryHandleForegroundAppNavigation(raw: String): Boolean {
-        if (!VexoraAccessibilityService.isActive()) return false
-        val foreground = VexoraAccessibilityService.foregroundPackage() ?: return false
+        val serviceActive = VexoraAccessibilityService.isActive()
+        val foreground = if (serviceActive) {
+            VexoraAccessibilityService.foregroundPackage()
+                ?: prefs.getString("last_opened_app_package", null)
+        } else {
+            prefs.getString("last_opened_app_package", null)
+        } ?: return false
         val request = VexoraMediaCommandParser.parseForegroundNavigation(raw, foreground) ?: return false
+        if (!serviceActive) {
+            val appLabel = prefs.getString("last_opened_app_label", "Açık uygulama") ?: "Açık uygulama"
+            respond("$appLabel açık. İçindeki menülere girebilmem için Android Ayarlar > Erişilebilirlik > İndirilen uygulamalar bölümünden VEXORA telefon kontrolünü etkinleştir.")
+            return true
+        }
         if (VexoraAccessibilityService.isFinancialScreenActive()) {
             respond("Güvenlik nedeniyle finans uygulamalarında otomatik gezinme yapmıyorum.")
             return true
         }
 
         val labels = when (request.destination) {
-            "SEARCH" -> listOf("Ara", "Search", "Find", "Bul", "Keşfet", "Explore", "Arama")
+            "SEARCH" -> listOf("Ara", "Search", "Find", "Bul", "Keşfet", "Explore", "Arama", "Search and explore")
             "MESSAGES" -> if (foreground == "com.whatsapp") {
                 listOf("Sohbetler", "Chats")
             } else {
-                listOf("Messages", "Message", "Mesajlar", "Mesaj", "Messenger", "Direct", "Gelen Kutusu", "Inbox", "Chats", "Sohbetler")
+                listOf("Messages", "Message", "Mesajlar", "Mesaj", "Messenger", "Instagram Direct", "Direct messages", "Direct inbox", "Direct", "DM", "Gelen Kutusu", "Gelen kutum", "Inbox", "Chats", "Sohbetler")
             }
             "ACTIVITY" -> if (foreground == "com.whatsapp") {
                 listOf("Güncellemeler", "Updates", "Durum", "Status")
             } else {
-                listOf("Notifications", "Bildirimler", "Bildirim", "Activity", "Hareketler", "Etkinlik", "Beğenmeler", "Likes")
+                listOf("Notifications", "Your notifications", "Notifications and activity", "Bildirimler", "Bildirim", "Activity", "Your activity", "Hareketler", "Hareketlerin", "Etkinlik", "Etkinliğin", "Beğenmeler", "Likes")
             }
             "STORIES" -> listOf("Hikayeler", "Stories", "Your story", "Story")
             "REELS" -> listOf("Reels", "Reel", "Kısa videolar", "Short videos")
