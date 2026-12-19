@@ -89,8 +89,8 @@ internal object VexoraMediaCommandParser {
         if (app !in setOf("instagram", "com.instagram.android", "whatsapp", "com.whatsapp",
                 "facebook", "com.facebook.katana", "tiktok", "com.zhiliaoapp.musically")) return null
         var command = normalize(raw)
-            .replace(Regex("""^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"""), "")
-            .replace(Regex("""\\s+"""), " ").trim()
+            .replace(Regex("""^(hey\s+)?(vexora|veksora)\s*[,;:]?\s*"""), "")
+            .replace(Regex("""\s+"""), " ").trim()
 
         // A bare "X ara/bul" while inside Instagram means search for X.
         if (app in setOf("instagram", "com.instagram.android") &&
