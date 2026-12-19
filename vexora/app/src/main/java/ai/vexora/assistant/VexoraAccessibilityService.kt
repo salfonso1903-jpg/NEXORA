@@ -212,6 +212,13 @@ class VexoraAccessibilityService : AccessibilityService() {
 
         fun isActive(): Boolean = active != null
 
+        fun isForegroundPackage(packageName: String): Boolean {
+            val service = active ?: return false
+            return runCatching {
+                service.currentRoot()?.packageName?.toString() == packageName
+            }.getOrDefault(false)
+        }
+
         fun isFinancialScreenActive(): Boolean {
             val service = active ?: return false
             return runCatching { service.isFinancialScreen(service.currentRoot()) }.getOrDefault(false)
