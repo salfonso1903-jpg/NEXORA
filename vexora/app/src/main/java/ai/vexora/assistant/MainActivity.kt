@@ -2254,16 +2254,16 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
 
         val labels = when (request.destination) {
-            "SEARCH" -> listOf("Ara", "Search", "Keşfet", "Explore", "Arama")
+            "SEARCH" -> listOf("Ara", "Search", "Find", "Bul", "Keşfet", "Explore", "Arama")
             "MESSAGES" -> if (foreground == "com.whatsapp") {
                 listOf("Sohbetler", "Chats")
             } else {
-                listOf("Messages", "Mesajlar", "Messenger", "Direct", "Gelen Kutusu", "Inbox")
+                listOf("Messages", "Message", "Mesajlar", "Mesaj", "Messenger", "Direct", "Gelen Kutusu", "Inbox", "Chats", "Sohbetler")
             }
             "ACTIVITY" -> if (foreground == "com.whatsapp") {
                 listOf("Güncellemeler", "Updates", "Durum", "Status")
             } else {
-                listOf("Notifications", "Bildirimler", "Activity", "Hareketler", "Etkinlik", "Beğenmeler")
+                listOf("Notifications", "Bildirimler", "Bildirim", "Activity", "Hareketler", "Etkinlik", "Beğenmeler", "Likes")
             }
             "STORIES" -> listOf("Hikayeler", "Stories", "Your story", "Story")
             "REELS" -> listOf("Reels", "Reel", "Kısa videolar", "Short videos")
