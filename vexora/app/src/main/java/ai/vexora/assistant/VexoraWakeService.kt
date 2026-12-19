@@ -29,6 +29,7 @@ import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.sqrt
 import kotlin.concurrent.thread
 
 /**
@@ -156,6 +157,7 @@ class VexoraWakeService : Service() {
                 AudioFormat.ENCODING_PCM_16BIT
             )
             if (minBytes <= 0) error("Mikrofon bu ses biçimini desteklemiyor.")
+            var adaptiveMicGain = 1.0f
 
             while (running) {
                 if (recorder == null) {
@@ -194,7 +196,19 @@ class VexoraWakeService : Service() {
                     error("Mikrofon ses verisi okuyamadı (AudioRecord: $count). Mikrofon iznini ve başka uygulamaların mikrofon kullanımını kontrol et.")
                 }
                 if (count == 0) continue
-                val samples = FloatArray(count) { pcm[it] / 32768.0f }
+                val rawSamples = FloatArray(count) { pcm[it] / 32768.0f }
+                // Gentle software AGC fallback for devices that do not expose
+                // Android's AutomaticGainControl effect. Ignore near-silence so
+                // room noise is not amplified into speech.
+                var energy = 0.0
+                for (sample in rawSamples) energy += sample.toDouble() * sample.toDouble()
+                val rms = sqrt(energy / count).toFloat()
+                val targetGain = if (rms >= 0.0015f) {
+                    (0.065f / rms).coerceIn(1.0f, 4.0f)
+                } else 1.0f
+                val gainRate = if (targetGain > adaptiveMicGain) 0.22f else 0.07f
+                adaptiveMicGain += (targetGain - adaptiveMicGain) * gainRate
+                val samples = FloatArray(count) { (rawSamples[it] * adaptiveMicGain).coerceIn(-1.0f, 1.0f) }
                 val currentStream = stream ?: continue
                 val currentRecognizer = recognizer ?: continue
                 currentStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
