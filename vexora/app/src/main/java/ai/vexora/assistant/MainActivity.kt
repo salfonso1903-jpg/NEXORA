@@ -695,6 +695,48 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 val textToWrite = command.removePrefix("metin yaz ").removePrefix("yazi yaz ").removePrefix("yaz ").trim()
                 respond(VexoraAccessibilityService.perform("type_text", textToWrite)); return true
             }
+            command.startsWith("youtube'da ") || command.startsWith("youtube da ") ||
+                command.startsWith("youtube'da ara ") || command.startsWith("youtube da ara ") -> {
+                val query = command.removePrefix("youtube'da ").removePrefix("youtube da ")
+                    .removePrefix("ara ").removeSuffix(" ara").removeSuffix(" bul").removeSuffix(" aç").trim()
+                if (query.isBlank()) respond("YouTube'da ne aramamı istediğini söyle.")
+                else openYouTubeSearch(query)
+                return true
+            }
+            command.startsWith("spotify'da ") || command.startsWith("spotify da ") -> {
+                val query = command.removePrefix("spotify'da ").removePrefix("spotify da ")
+                    .removeSuffix(" ara").removeSuffix(" bul").removeSuffix(" çal").trim()
+                if (query.isBlank()) respond("Spotify'da ne aramamı istediğini söyle.")
+                else {
+                    val spotifyUri = Uri.parse("spotify:search:" + Uri.encode(query))
+                    val spotifyIntent = Intent(Intent.ACTION_VIEW, spotifyUri).apply {
+                        setPackage("com.spotify.music")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        if (spotifyIntent.resolveActivity(packageManager) != null) startActivity(spotifyIntent)
+                        else startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + Uri.encode(query))))
+                    }.onSuccess { respond("Spotify'da $query aramasını açtım.") }
+                        .onFailure { respond("Spotify aramasını açamadım. Spotify uygulamasının yüklü olduğundan emin ol.") }
+                }
+                return true
+            }
+            command.startsWith("play store'da ") || command.startsWith("play store da ") ||
+                command.startsWith("google play'de ") || command.startsWith("google play de ") -> {
+                val query = command.removePrefix("play store'da ").removePrefix("play store da ")
+                    .removePrefix("google play'de ").removePrefix("google play de ")
+                    .removeSuffix(" ara").trim()
+                if (query.isBlank()) respond("Play Store'da hangi uygulamayı arayayım?")
+                else {
+                    val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(query)))
+                    runCatching { startActivity(market) }
+                        .onFailure {
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=" + Uri.encode(query)))) }
+                        }
+                    respond("Play Store'da $query aramasını açtım.")
+                }
+                return true
+            }
             command.startsWith("internette ara ") || command.startsWith("google da ara ") ||
                 command.startsWith("webde ara ") || command.startsWith("internette bul ") -> {
                 val query = command.substringAfter(" ara ", "").ifBlank { command.substringAfter("internette bul ", "") }.trim()
