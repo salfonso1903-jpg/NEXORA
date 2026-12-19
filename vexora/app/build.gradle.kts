@@ -8,6 +8,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+        // Ship only phone CPU ABIs. x86/x86_64 are desktop/emulator targets
+        // and add large ONNX runtime binaries to the phone download.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
