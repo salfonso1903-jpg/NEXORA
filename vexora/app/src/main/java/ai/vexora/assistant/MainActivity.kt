@@ -58,6 +58,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private var continuousMode = false
     private var awaitingYouTubeChoice = false
     private var awaitingGoogleSearchChoice = false
+    private var awaitingVideoDuration = false
+    private var pendingVideoDurationShareTarget: String? = null
     private var captureOutputUri: Uri? = null
     private var captureIsVideo = false
     private var shareAfterCapture = false
@@ -557,7 +559,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         return runCatching { contentResolver.insert(collection, values) }.getOrNull()
     }
 
-    private fun openCameraCapture(isVideo: Boolean, shareTarget: String? = null) {
+    private fun openCameraCapture(
+        isVideo: Boolean,
+        shareTarget: String? = null,
+        durationLimitSeconds: Int? = null
+    ) {
         val output = createCaptureOutput(isVideo)
         if (output == null) {
             respond("Kamera için Galeri alanında kayıt yeri oluşturamadım.")
@@ -570,6 +576,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             if (isVideo) {
                 putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+                durationLimitSeconds?.let { putExtra(MediaStore.EXTRA_DURATION_LIMIT, it) }
             }
         }
         val handler = intent.resolveActivity(packageManager)
@@ -594,9 +601,20 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 if (isVideo) REQUEST_CAPTURE_VIDEO else REQUEST_CAPTURE_PHOTO
             )
             respond(
-                if (isVideo) "Video kamerasını açtım. Kaydı başlatıp bitirdiğinde video VEXORA albümüne kaydedilecek."
+                if (isVideo) "Video kamerasını açtım. Kayıt düğmesine bas; belirttiğin süre dolunca kamera kaydı bitirebilir."
                 else "Fotoğraf kamerasını açtım. Deklanşöre bastığında fotoğraf VEXORA albümüne kaydedilecek."
             )
+            if (!isVideo && VexoraAccessibilityService.isActive()) {
+                listenHandler.postDelayed({
+                    if (VexoraAccessibilityService.isForegroundPackage(handler.packageName)) {
+                        listOf("Shutter", "Take photo", "Deklanşör", "Fotoğraf çek", "Capture")
+                            .firstNotNullOfOrNull { label ->
+                                VexoraAccessibilityService.perform("tap_text", label)
+                                    .takeIf { norm(it).contains("dokundum") }
+                            }?.let { status.text = "Fotoğraf çekme komutunu kameraya ilettim." }
+                    }
+                }, 1600L)
+            }
         }.onFailure {
             captureOutputUri = null
             shareAfterCapture = false
@@ -1852,6 +1870,22 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (awaitingVideoDuration) {
+            val seconds = Regex("(\\\\d{1,3})").find(norm(raw))?.groupValues?.get(1)?.toIntOrNull()
+            if (norm(raw) in setOf("iptal", "vazgec", "bosver", "dur")) {
+                awaitingVideoDuration = false
+                pendingVideoDurationShareTarget = null
+                respond("Video çekimini iptal ettim.")
+            } else if (seconds == null || seconds !in 1..180) {
+                respond("Lütfen 1 ile 180 saniye arasında bir süre söyle. Örneğin: 15 saniye.")
+            } else {
+                awaitingVideoDuration = false
+                val target = pendingVideoDurationShareTarget
+                pendingVideoDurationShareTarget = null
+                openCameraCapture(isVideo = true, shareTarget = target, durationLimitSeconds = seconds)
+            }
+            return
+        }
         if (tryHandleInstagramSearch(raw)) return
         if (tryHandleInstagramNavigation(raw)) return
         if (handleMediaDeviceCommand(raw)) return
@@ -2085,7 +2119,17 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             command.contains("kayit al") || command.contains("kamerayi ac") || command == "kamera ac"
 
         if (asksToCapture && isVideo) {
-            openCameraCapture(isVideo = true, shareTarget = if (asksToShare) target else null)
+            val duration = Regex("(\\\\d{1,3})\\\\s*(?:saniye|sn)").find(command)
+                ?.groupValues?.get(1)?.toIntOrNull()
+            if (duration == null) {
+                awaitingVideoDuration = true
+                pendingVideoDurationShareTarget = if (asksToShare) target else null
+                respond("Kaç saniyelik video çekeyim? 1 ile 180 saniye arasında söyle.")
+            } else if (duration in 1..180) {
+                openCameraCapture(isVideo = true, shareTarget = if (asksToShare) target else null, durationLimitSeconds = duration)
+            } else {
+                respond("Video süresi 1 ile 180 saniye arasında olmalı.")
+            }
             return true
         }
         if (asksToCapture && (isPhoto || command in setOf("kamera ac", "kamerayi ac", "fotograf makinesini ac"))) {
