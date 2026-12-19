@@ -1354,10 +1354,8 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         if (tryHandleWhatsAppVoiceCommand(raw)) return
         if (tryHandleBankAccountRequest(raw)) return
         if (runOfflineAssistant(raw)) return
-        if (prefs.getBoolean("shadow_mode", false)) {
-            askAi(raw)
-            return
-        }
+        // Shadow Mode is applied to AI-proposed external actions inside runAppAgentStep.
+        // It must not intercept deterministic on-device commands handled below.
         val commandText = raw.trim().replace(Regex("(?i)^(hey\\s+)?vexora\\s+"), "")
         when {
             cmd.startsWith("hatirla ") || cmd.startsWith("bunu hatirla ") ||
