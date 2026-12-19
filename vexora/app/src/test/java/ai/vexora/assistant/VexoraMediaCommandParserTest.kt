@@ -58,4 +58,21 @@ class VexoraMediaCommandParserTest {
         assertTrue(parsed.recognized)
         assertTrue(parsed.askForChoice)
     }
+
+    @Test fun parsesGenericTikTokSearch() {
+        val parsed = VexoraMediaCommandParser.parseInAppSearch("TikTok'ta yemek tarifi ara")
+        assertEquals("tiktok", parsed?.appName)
+        assertEquals("yemek tarifi", parsed?.query)
+    }
+
+    @Test fun parsesTelegramSearch() {
+        val parsed = VexoraMediaCommandParser.parseInAppSearch("Telegram'da VEXORA grubu ara")
+        assertEquals("telegram", parsed?.appName)
+        assertEquals("vexora grubu", parsed?.query)
+    }
+
+    @Test fun doesNotStealInstagramOrYoutubeSpecialSearch() {
+        assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("Instagram'da Ahmet ara"))
+        assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("YouTube'da Tarkan ara"))
+    }
 }
