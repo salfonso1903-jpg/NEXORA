@@ -26,15 +26,15 @@ internal object VexoraMessageCommandParser {
         val command = normalize(raw)
             .replace("'", " ")
             .replace("’", " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\s+"), " ")
             .trim()
         val withoutChannel = command.replace(
-            Regex("""^(?:whatsapp|whats app)(?:\\s+(?:ta|da|dan|tan|a|de|te))?\\s+"""),
+            Regex("""^(?:whatsapp|whats app)(?:\s+(?:ta|da|dan|tan|a|de|te))?\s+"""),
             ""
         ).trim()
-        return Regex("""^(?:(?:(?:su|bu)\\s+)?kisiye|birine|birisine|biri)\\s+mesaj\\s+(?:gonder|at|yaz)$""")
+        return Regex("""^(?:(?:(?:su|bu)\s+)?kisiye|birine|birisine|biri)\s+mesaj\s+(?:gonder|at|yaz)$""")
             .matches(withoutChannel) ||
-            Regex("""^(?:whatsapp\\s+)?mesaj\\s+(?:gonder|at|yaz)$""").matches(command)
+            Regex("""^(?:whatsapp\s+)?mesaj\s+(?:gonder|at|yaz)$""").matches(command)
     }
 
     fun parse(raw: String): VexoraMessageRequest? {
