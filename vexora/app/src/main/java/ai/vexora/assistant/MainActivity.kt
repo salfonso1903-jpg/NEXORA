@@ -1214,7 +1214,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun askAi(userText: String) {
         if (!prefs.getBoolean("cloud_ai_enabled", false)) {
-            respond("‘${userText.take(100)}’ komutunu ücretsiz yerel motorla eşleştiremedim. Yerel modda uygulama açma, arama, geri, kaydırma, ekrandaki yazıyı okuma, yazı alanına metin girme, arama/mesaj taslağı ve medya komutları desteklenir. Uygulama içinde daha karmaşık, doğal dilli görev planlaması için isteğe bağlı çevrim içi AI gerekir ve API ücreti doğabilir. Telefon kontrolü için ayrıca Erişilebilirlik iznini aç.")
+            respond("Komutunu tam anlayamadım. Daha kısa ve net söyler misin?")
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
