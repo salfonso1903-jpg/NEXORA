@@ -150,8 +150,9 @@ class VexoraAccessibilityService : AccessibilityService() {
      * Opens the first visible result card in the current app. Used only after an
      * explicit "open the first/top result" request or a media-play request.
      */
-    private fun clickFirstSearchResult(): String {
+    private fun clickFirstSearchResult(expectedQuery: String): String {
         val root = currentRoot() ?: return "Arama sonuçlarını okuyamıyorum."
+        if (root.packageName?.toString() == packageName) return "Ön planda kontrol edilecek başka bir uygulama yok."
         if (isFinancialScreen(root)) return "Güvenlik için finans ekranlarında otomatik seçim yapmıyorum."
         val rootBounds = android.graphics.Rect()
         root.getBoundsInScreen(rootBounds)
@@ -161,12 +162,15 @@ class VexoraAccessibilityService : AccessibilityService() {
         val excluded = setOf(
             "home", "shorts", "subscriptions", "library", "you", "search",
             "ara", "ana sayfa", "kisalar", "abonelikler", "kitaplik",
-            "bildirimler", "notifications", "comments", "share", "like"
+            "bildirimler", "notifications", "comments", "share", "like",
+            "music", "muzik", "songs", "videos", "all", "live", "recent",
+            "filters", "filtreler", "hepsi", "tum", "sarkilar", "videolar"
         )
         data class Candidate(
             val label: String,
             val top: Int,
             val textLength: Int,
+            val queryScore: Int,
             val target: AccessibilityNodeInfo
         )
 
@@ -203,11 +207,15 @@ class VexoraAccessibilityService : AccessibilityService() {
             if (hitBounds.width() < 40 || hitBounds.height() < 25 ||
                 hitBounds.top < rootBounds.top + (rootHeight * 0.12f).toInt()) return@mapNotNull null
 
-            Candidate(label, labelBounds.top, label.length, hit)
+            val queryTokens = normalized(expectedQuery).split(" ").filter { it.length > 2 }.distinct()
+            val score = queryTokens.count { normalizedLabel.contains(it) }
+            Candidate(label, labelBounds.top, label.length, score, hit)
         }.distinctBy { "${it.label}|${it.top}" }
 
         val first = candidates.sortedWith(
-            compareBy<Candidate> { it.top }.thenByDescending { it.textLength }
+            compareByDescending<Candidate> { it.queryScore }
+                .thenBy { it.top }
+                .thenByDescending { it.textLength }
         ).firstOrNull() ?: return "Ekranda açılabilir bir arama sonucu bulamadım."
 
         if (first.target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
@@ -389,7 +397,7 @@ class VexoraAccessibilityService : AccessibilityService() {
             when (action) {
                 "back", "home", "recents", "notifications", "quick_settings" -> global(action)
                 "tap_text" -> clickText(value)
-                "tap_first_result" -> clickFirstSearchResult()
+                "tap_first_result" -> clickFirstSearchResult(value)
                 "type_text" -> typeText(value)
                 "focus_search_field" -> focusSearchField()
                 "submit_search" -> submitSearch()
