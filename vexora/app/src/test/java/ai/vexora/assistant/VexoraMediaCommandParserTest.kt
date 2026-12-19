@@ -135,6 +135,66 @@ class VexoraMediaCommandParserTest {
         assertEquals("SEARCH", parsed?.destination)
     }
 
+    @Test fun understandsTrackTitleWithOpenVerbInsideYoutube() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "Tarkan Kuzu Kuzu müziği aç", "com.google.android.youtube"
+        )
+        assertEquals("SEARCH_AND_OPEN", parsed?.action)
+        assertEquals("tarkan kuzu kuzu", parsed?.query)
+    }
+
+    @Test fun understandsTrackTitleWithPossessiveEndingInsideYoutube() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "Tarkan Kuzu Kuzu müziğini aç", "com.google.android.youtube"
+        )
+        assertEquals("SEARCH_AND_OPEN", parsed?.action)
+        assertEquals("tarkan kuzu kuzu", parsed?.query)
+    }
+
+    @Test fun usesBareTrackTitleWhenYoutubeIsAlreadyOpen() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "Tarkan Kuzu Kuzu", "com.google.android.youtube"
+        )
+        assertEquals("SEARCH_AND_OPEN", parsed?.action)
+        assertEquals("tarkan kuzu kuzu", parsed?.query)
+    }
+
+    @Test fun opensFirstResultWhenUserSaysTopMusic() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "en baştaki müziği aç", "com.google.android.youtube"
+        )
+        assertEquals("FIRST_RESULT", parsed?.action)
+    }
+
+    @Test fun opensFirstResultWhenUserSaysFirstVideo() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "ilk videoyu aç", "com.google.android.youtube"
+        )
+        assertEquals("FIRST_RESULT", parsed?.action)
+    }
+
+    @Test fun understandsBareTrackTitleInSpotifyToo() {
+        val parsed = VexoraMediaCommandParser.parseForegroundMedia(
+            "Tarkan Kuzu Kuzu", "com.spotify.music"
+        )
+        assertEquals("SEARCH_AND_OPEN", parsed?.action)
+        assertEquals("tarkan kuzu kuzu", parsed?.query)
+    }
+
+    @Test fun doesNotTreatUnrelatedAppsAsMediaSearchTargets() {
+        assertEquals(
+            null,
+            VexoraMediaCommandParser.parseForegroundMedia("Tarkan Kuzu Kuzu", "com.instagram.android")
+        )
+    }
+
+    @Test fun doesNotParseFirstResultWhenNoMediaAppIsOpen() {
+        assertEquals(
+            null,
+            VexoraMediaCommandParser.parseForegroundMedia("en baştaki müziği aç", "com.whatsapp")
+        )
+    }
+
     @Test fun doesNotStealInstagramOrYoutubeSpecialSearch() {
         assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("Instagram'da Ahmet ara"))
         assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("YouTube'da Tarkan ara"))
