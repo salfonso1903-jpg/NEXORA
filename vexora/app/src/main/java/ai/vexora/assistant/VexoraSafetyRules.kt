@@ -49,4 +49,10 @@ internal object VexoraSafetyRules {
         val field = normalize(descriptor)
         return sensitiveFieldMarkers.any { field.contains(normalize(it)) }
     }
+
+    /** Do not forward likely one-time codes, account/card numbers, or credential-like lines. */
+    fun isSensitiveDisplayText(value: String): Boolean {
+        if (sensitiveFieldMarkers.any { normalize(value).contains(normalize(it)) }) return true
+        return Regex("(?<!\\\\d)\\\\d{4,19}(?!\\\\d)").containsMatchIn(value)
+    }
 }
