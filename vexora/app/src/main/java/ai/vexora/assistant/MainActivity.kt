@@ -1871,7 +1871,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         if (awaitingVideoDuration) {
-            val seconds = Regex("(\\\\d{1,3})").find(norm(raw))?.groupValues?.get(1)?.toIntOrNull()
+            val seconds = Regex("""(\d{1,3})""").find(norm(raw))?.groupValues?.get(1)?.toIntOrNull()
             if (norm(raw) in setOf("iptal", "vazgec", "bosver", "dur")) {
                 awaitingVideoDuration = false
                 pendingVideoDurationShareTarget = null
@@ -2119,7 +2119,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             command.contains("kayit al") || command.contains("kamerayi ac") || command == "kamera ac"
 
         if (asksToCapture && isVideo) {
-            val duration = Regex("(\\\\d{1,3})\\\\s*(?:saniye|sn)").find(command)
+            val duration = Regex("""(\d{1,3})\s*(?:saniye|sn)""").find(command)
                 ?.groupValues?.get(1)?.toIntOrNull()
             if (duration == null) {
                 awaitingVideoDuration = true
