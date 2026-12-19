@@ -33,7 +33,7 @@ internal object VexoraSafetyRules {
     private val sensitiveFieldMarkers = listOf(
         "sifre", "parola", "password", "passcode", "pin", "otp", "cvv", "cvc",
         "guvenlik kodu", "sms kodu", "dogrulama kodu", "tek kullanimlik",
-        "verification code", "security code", "card number"
+        "verification code", "security code", "card number", "kart numarasi", "hesap numarasi"
     )
 
     fun isFinancialContext(packageIdentity: String, visibleText: String): Boolean {
@@ -53,6 +53,6 @@ internal object VexoraSafetyRules {
     /** Do not forward likely one-time codes, account/card numbers, or credential-like lines. */
     fun isSensitiveDisplayText(value: String): Boolean {
         if (sensitiveFieldMarkers.any { normalize(value).contains(normalize(it)) }) return true
-        return Regex("(?<!\\\\d)\\\\d{4,19}(?!\\\\d)").containsMatchIn(value)
+        return Regex("""(?<!\d)\d{4,19}(?!\d)""").containsMatchIn(value)
     }
 }
