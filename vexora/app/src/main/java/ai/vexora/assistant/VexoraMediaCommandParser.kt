@@ -43,6 +43,7 @@ internal object VexoraMediaCommandParser {
         }
 
         val prefixes = listOf(
+            "youtube'den muzik ac", "youtube den muzik ac",
             "youtube'dan muzik ac", "youtube dan muzik ac",
             "youtube'da muzik ac", "youtube da muzik ac",
             "youtube muzik ac", "youtube'dan sarki ac", "youtube dan sarki ac"
@@ -53,7 +54,7 @@ internal object VexoraMediaCommandParser {
             return YouTubeMusicIntent(true, query.takeIf { it.isNotBlank() }, query.isBlank(), false)
         }
 
-        val generalPrefixes = listOf("youtube'da ", "youtube da ", "youtube'dan ", "youtube dan ")
+        val generalPrefixes = listOf("youtube'da ", "youtube da ", "youtube'den ", "youtube den ", "youtube'dan ", "youtube dan ")
         val prefix = generalPrefixes.firstOrNull { command.startsWith(it) }
         if (prefix != null) {
             var query = command.removePrefix(prefix).trim()
@@ -72,10 +73,15 @@ internal object VexoraMediaCommandParser {
             .replace(Regex("^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
         val prefixes = listOf(
             "instagram'da ", "instagram da ", "instagramda ",
+            "instagram'a gir ", "instagram a gir ", "instagram'a ", "instagram a ", "instagrama ",
             "insta'da ", "insta da ", "instada "
         )
         val prefix = prefixes.firstOrNull { command.startsWith(it) } ?: return null
         command = command.removePrefix(prefix).trim()
+        val isSearchPhrase = command.endsWith(" ara") || command.endsWith(" bul") ||
+            command.endsWith(" profilini ara") || command.endsWith(" profilini bul") ||
+            command.endsWith(" kullanici adini ara") || command.endsWith(" kullanici adini bul")
+        if (!isSearchPhrase) return null
         command = command.removePrefix("kullanici adini ").removePrefix("kullanici adi ")
             .removePrefix("isim ").removePrefix("hesabi ").trim()
         command = command.removeSuffix(" kullanici adini ara")
