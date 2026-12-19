@@ -158,7 +158,7 @@ class VexoraWakeService : Service() {
             while (running) {
                 if (recorder == null) {
                     val created = AudioRecord(
-                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        MediaRecorder.AudioSource.MIC,
                         SAMPLE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
@@ -184,7 +184,11 @@ class VexoraWakeService : Service() {
                 }
 
                 val count = recorder.read(pcm, 0, pcm.size)
-                if (count <= 0 || !running) continue
+                if (!running) continue
+                if (count < 0) {
+                    error("Mikrofon ses verisi okuyamadı (AudioRecord: $count). Mikrofon iznini ve başka uygulamaların mikrofon kullanımını kontrol et.")
+                }
+                if (count == 0) continue
                 val samples = FloatArray(count) { pcm[it] / 32768.0f }
                 val currentStream = stream ?: continue
                 val currentRecognizer = recognizer ?: continue
