@@ -28,4 +28,10 @@ class VexoraSafetyRulesTest {
     @Test fun allowsOrdinaryMessageComposer() {
         assertFalse(VexoraSafetyRules.isSensitiveField(false, "WhatsApp mesaj yaz"))
     }
+
+    @Test fun filtersLikelyCodesAndLongNumericIdentifiersFromScreenSharing() {
+        assertTrue(VexoraSafetyRules.isSensitiveDisplayText("Doğrulama kodu 482913"))
+        assertTrue(VexoraSafetyRules.isSensitiveDisplayText("Kart numarası 4111111111111111"))
+        assertFalse(VexoraSafetyRules.isSensitiveDisplayText("Yeni mesaj geldi"))
+    }
 }
