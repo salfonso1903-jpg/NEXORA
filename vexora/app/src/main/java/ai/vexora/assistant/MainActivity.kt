@@ -1540,7 +1540,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val request = VexoraMessageCommandParser.parse(raw) ?: return false
         if (request.message.isBlank()) {
             pendingWhatsAppRecipient = request.contact
-            respond("${request.contact} kişisine ne mesajı göndereyim? Mesajı söyle; önce taslak olarak açıp sana kontrol ettireceğim.")
+            openWhatsAppChatForContact(request.contact) { result -> respond(result) }
             return true
         }
         val payload = JSONObject()
@@ -1630,6 +1630,65 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             return
         }
         openWhatsAppContactDraft(contact, message, shouldSend, onComplete)
+    }
+
+    private fun openWhatsAppChatForContact(contact: String, onComplete: (String) -> Unit) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            onComplete("Rehber izni gerekiyor. İzin verince WhatsApp sohbetini açabilirim.")
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 22)
+            return
+        }
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        val matches = mutableListOf<Pair<String, String>>()
+        runCatching {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex).orEmpty()
+                    val number = cursor.getString(numberIndex).orEmpty()
+                    if (name.isNotBlank() && number.isNotBlank() &&
+                        (norm(name) == norm(contact) || norm(name).contains(norm(contact)))) {
+                        if (matches.none { it.second == number }) matches.add(name to number)
+                    }
+                }
+            }
+        }.onFailure {
+            onComplete("Rehber okunamadı. WhatsApp'ta kişiyi kendin seçebilirsin.")
+            return
+        }
+        val match = matches.firstOrNull()
+        if (match == null) {
+            onComplete("$contact adlı kişiyi rehberinde bulamadım. Kişi adını kontrol et.")
+            return
+        }
+        val digits = match.second.filter { it.isDigit() }
+        val international = when {
+            digits.startsWith("00") -> digits.drop(2)
+            digits.startsWith("90") -> digits
+            digits.startsWith("0") && digits.length >= 11 -> "9" + digits
+            digits.length == 10 -> "90$digits"
+            else -> digits
+        }
+        if (international.length < 10) {
+            onComplete(match.first + " kişisinin numarası WhatsApp için uygun görünmüyor.")
+            return
+        }
+        val uri = Uri.parse("https://wa.me/$international")
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.whatsapp")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+            else startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            onComplete(match.first + " sohbetini açtım. Ne yazmamı istediğini söyle.")
+        }.onFailure {
+            onComplete("WhatsApp sohbeti açılamadı. WhatsApp'ın yüklü olduğundan emin ol.")
+        }
     }
 
     private fun openWhatsAppContactDraft(
