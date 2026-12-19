@@ -183,6 +183,19 @@ class VexoraWakeService : Service() {
                     activeRecorder = created
                 }
 
+                // Do not feed VEXORA's spoken reply back into speech recognition.
+                // Release the microphone during TTS to prevent speaker echo becoming commands.
+                if (waitingForResponse) {
+                    val currentStream = stream
+                    if (currentStream != null) runCatching { recognizer?.reset(currentStream) }
+                    runCatching { recorder.stop() }
+                    recorder.release()
+                    recorder = null
+                    activeRecorder = null
+                    Thread.sleep(80)
+                    continue
+                }
+
                 val count = recorder.read(pcm, 0, pcm.size)
                 if (!running) continue
                 if (count < 0) {
