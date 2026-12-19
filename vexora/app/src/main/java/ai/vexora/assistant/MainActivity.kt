@@ -1649,8 +1649,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val step = "whatsapp_draft" to payload
         if (prefs.getBoolean("shadow_mode", false)) {
             showShadowPlan(
-                "WhatsApp mesaj taslağı hazırlanacak; göndermek için son Gönder düğmesine sen bas."
-                else "WhatsApp mesaj taslağı hazırlanacak.",
+                "WhatsApp mesaj taslağı hazırlanacak; göndermek için son Gönder düğmesine sen bas.",
                 listOf(step)
             )
         } else {
