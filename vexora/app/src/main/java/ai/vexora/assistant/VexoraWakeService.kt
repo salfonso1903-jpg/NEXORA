@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.media.MediaRecorder
 import android.os.Build
@@ -44,6 +45,7 @@ class VexoraWakeService : Service() {
     private var worker: Thread? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var echoCanceler: AcousticEchoCanceler? = null
+    private var automaticGainControl: AutomaticGainControl? = null
     private var noiseSuppressor: NoiseSuppressor? = null
 
     private val resumeTimeout = Runnable { resumeAfterResponse() }
@@ -156,9 +158,23 @@ class VexoraWakeService : Service() {
             if (minBytes <= 0) error("Mikrofon bu ses biçimini desteklemiyor.")
 
             while (running) {
+                // Keep the input device released while VEXORA is speaking. Do not
+                // recreate AudioRecord until TTS completes; this avoids a hot loop
+                // that repeatedly opens/closes the microphone during every reply.
+                if (waitingForResponse) {
+                    if (recorder != null) {
+                        runCatching { recorder.stop() }
+                        recorder.release()
+                        recorder = null
+                        activeRecorder = null
+                    }
+                    Thread.sleep(100)
+                    continue
+                }
+
                 if (recorder == null) {
                     val created = AudioRecord(
-                        MediaRecorder.AudioSource.MIC,
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
                         SAMPLE_RATE,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
@@ -169,11 +185,14 @@ class VexoraWakeService : Service() {
                         error("Mikrofon başlatılamadı.")
                     }
                     created.startRecording()
-                    // Keep the microphone alive during speech output so the user can
-                    // interrupt with the wake phrase. Enable platform echo/noise
-                    // cancellation when the device exposes these effects.
+                    // Prefer platform echo cancellation, noise suppression and
+                    // automatic gain control when the handset provides them. AGC
+                    // helps ordinary speaking volume without requiring the user to shout.
                     echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
                         runCatching { AcousticEchoCanceler.create(created.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    } else null
+                    automaticGainControl = if (AutomaticGainControl.isAvailable()) {
+                        runCatching { AutomaticGainControl.create(created.audioSessionId)?.apply { enabled = true } }.getOrNull()
                     } else null
                     noiseSuppressor = if (NoiseSuppressor.isAvailable()) {
                         runCatching { NoiseSuppressor.create(created.audioSessionId)?.apply { enabled = true } }.getOrNull()
@@ -181,19 +200,6 @@ class VexoraWakeService : Service() {
                     sendListeningStatus()
                     recorder = created
                     activeRecorder = created
-                }
-
-                // Do not feed VEXORA's spoken reply back into speech recognition.
-                // Release the microphone during TTS to prevent speaker echo becoming commands.
-                if (waitingForResponse) {
-                    val currentStream = stream
-                    if (currentStream != null) runCatching { recognizer?.reset(currentStream) }
-                    runCatching { recorder.stop() }
-                    recorder.release()
-                    recorder = null
-                    activeRecorder = null
-                    Thread.sleep(80)
-                    continue
                 }
 
                 val count = recorder.read(pcm, 0, pcm.size)
@@ -232,8 +238,10 @@ class VexoraWakeService : Service() {
                 recorder.release()
             }
             runCatching { echoCanceler?.release() }
+            runCatching { automaticGainControl?.release() }
             runCatching { noiseSuppressor?.release() }
             echoCanceler = null
+            automaticGainControl = null
             noiseSuppressor = null
             activeRecorder = null
             runCatching { stream?.release() }
