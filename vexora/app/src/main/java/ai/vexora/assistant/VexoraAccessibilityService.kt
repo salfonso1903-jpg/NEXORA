@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Bundle
+import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.text.Normalizer
@@ -52,15 +53,27 @@ class VexoraAccessibilityService : AccessibilityService() {
             .replace(Regex("\\s+"), " ")
             .trim()
 
+    private fun fieldDescriptor(node: AccessibilityNodeInfo): String {
+        val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString().orEmpty() else ""
+        return listOf(
+            node.text?.toString().orEmpty(),
+            node.contentDescription?.toString().orEmpty(),
+            node.viewIdResourceName.orEmpty(),
+            hint
+        ).joinToString(" ")
+    }
+
+    private fun isSensitiveField(node: AccessibilityNodeInfo): Boolean =
+        VexoraSafetyRules.isSensitiveField(node.isPassword, fieldDescriptor(node))
+
     private fun isFinancialScreen(root: AccessibilityNodeInfo?): Boolean {
-        val packageId = root?.packageName?.toString().orEmpty().lowercase(Locale.ROOT)
-        val markers = listOf(
-            "bank", "banka", "ziraat", "isbank", "isbankasi", "garanti", "akbank",
-            "yapikredi", "vakif", "halkbank", "qnb", "denizbank", "kuveyt", "albaraka",
-            "enpara", "papara", "ininal", "paycell", "tosla", "teb", "hsbc", "fibabanka",
-            "odeabank", "burgan", "wallet", "payment", "odeme"
-        )
-        return markers.any { packageId.contains(it) }
+        if (root == null) return false
+        val packageId = root.packageName?.toString().orEmpty()
+        val visibleText = nodes(root).asSequence()
+            .filter { it.isVisibleToUser }
+            .map { listOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()).joinToString(" ") }
+            .joinToString(" ")
+        return VexoraSafetyRules.isFinancialContext(packageId, visibleText)
     }
 
     private fun clickText(query: String): String {
@@ -94,6 +107,9 @@ class VexoraAccessibilityService : AccessibilityService() {
         if (text.isBlank()) return "Yazılacak metni söyle."
         val editable = nodes(root).firstOrNull { it.isVisibleToUser && it.isEditable && it.isFocused && it.isEnabled }
             ?: return "Etkin yazı alanı bulamadım. Önce yazmak istediğin kutuya dokun."
+        if (isSensitiveField(editable)) {
+            return "Güvenlik için VEXORA parola, PIN, OTP, CVV veya doğrulama kodu alanlarına otomatik yazı yazmaz."
+        }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
@@ -130,7 +146,7 @@ class VexoraAccessibilityService : AccessibilityService() {
         val root = currentRoot() ?: return "Aktif ekran içeriğine erişemedim."
         if (isFinancialScreen(root)) return "Güvenlik için banka ve ödeme ekranlarının içeriğini okumuyorum."
         val lines = nodes(root).asSequence()
-            .filter { it.isVisibleToUser }
+            .filter { it.isVisibleToUser && !it.isEditable && !isSensitiveField(it) }
             .map { it.text?.toString()?.trim().orEmpty().ifBlank { it.contentDescription?.toString()?.trim().orEmpty() } }
             .filter { it.length > 1 }
             .distinct()
