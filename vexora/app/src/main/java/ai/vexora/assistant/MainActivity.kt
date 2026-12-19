@@ -194,6 +194,10 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             setOnClickListener { runForesight() }
         }, LinearLayout.LayoutParams(-1, 50))
         root.addView(Button(this).apply {
+            text = "Telefon kontrolü kurulumunu denetle"
+            setOnClickListener { showPhoneControlSetup() }
+        }, LinearLayout.LayoutParams(-1, 54))
+        root.addView(Button(this).apply {
             text = "VEXORA için izinleri ayarla"
             textSize = 16f
             setOnClickListener { requestVexoraPermissions() }
@@ -386,6 +390,43 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
         if (all.size < sampleRate * 2) throw IllegalStateException("Kayıt çok kısa veya sessiz.")
         return all.toFloatArray()
+    }
+
+    private fun showPhoneControlSetup() {
+        val audioReady = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val contactsReady = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val accessibilityReady = VexoraAccessibilityService.isActive()
+        val enabledListeners = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val notificationsReady = enabledListeners.contains(packageName)
+        val cloudReady = prefs.getBoolean("cloud_ai_enabled", false)
+        val screenShareReady = prefs.getBoolean("share_screen_context", false)
+
+        val summary = buildString {
+            append("Mikrofon: " + if (audioReady) "Açık" else "Kapalı")
+            append("\\nRehber: " + if (contactsReady) "İzin verildi" else "İzin verilmedi (mesaj kişisi bulmak için)")
+            append("\\nTelefon kontrolü: " + if (accessibilityReady) "Etkin" else "Etkin değil")
+            append("\\nBildirim okuma: " + if (notificationsReady) "Etkin" else "Etkin değil")
+            append("\\nÇevrim içi AI: " + if (cloudReady) "Açık (API ücreti doğabilir)" else "Kapalı (ücretsiz yerel mod)")
+            append("\\nEkran metni paylaşımı: " + if (screenShareReady) "Açık" else "Kapalı")
+            append("\\n\\nTelefon kontrolü için Erişilebilirlik hizmetini Android ayarlarından sen açmalısın. Bildirim okumak için bildirim erişimi gerekir. Çevrim içi AI ve ekran paylaşımı ayrı, isteğe bağlı izinlerdir.")
+        }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("VEXORA kurulum durumu")
+            .setMessage(summary)
+            .setPositiveButton("Telefon kontrolünü aç") { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { respond("Erişilebilirlik ayarları açılamadı.") }
+            }
+            .setNeutralButton("Bildirim erişimini aç") { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    .onFailure { respond("Bildirim ayarları açılamadı.") }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     private fun requestVexoraPermissions() {
@@ -749,7 +790,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
 
     private fun askAi(userText: String) {
         if (!prefs.getBoolean("cloud_ai_enabled", false)) {
-            respond("Bu isteği cihaz içindeki komut motoruyla eşleştiremedim. Ücret çıkmaması için çevrim içi API'ye bağlanmadım. Telefon işlemleri için kısa ve net komut ver; internetli yapay zekâ şu anda kapalı.")
+            respond("‘${userText.take(100)}’ komutunu ücretsiz yerel motorla eşleştiremedim. Yerel modda uygulama açma, arama, geri, kaydırma, ekrandaki yazıyı okuma, yazı alanına metin girme, arama/mesaj taslağı ve medya komutları desteklenir. Uygulama içinde daha karmaşık, doğal dilli görev planlaması için isteğe bağlı çevrim içi AI gerekir ve API ücreti doğabilir. Telefon kontrolü için ayrıca Erişilebilirlik iznini aç.")
             return
         }
         val history = runCatching { JSONArray(prefs.getString("ai_history", "[]")) }.getOrElse { JSONArray() }
