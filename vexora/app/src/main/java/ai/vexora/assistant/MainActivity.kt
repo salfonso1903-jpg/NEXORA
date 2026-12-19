@@ -2335,28 +2335,48 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun tryHandleForegroundMediaCommand(raw: String): Boolean {
-        if (!VexoraAccessibilityService.isActive()) return false
-        val foreground = VexoraAccessibilityService.foregroundPackage() ?: return false
-        if (VexoraAccessibilityService.isFinancialScreenActive()) return false
+        val serviceActive = VexoraAccessibilityService.isActive()
+        val foreground = if (serviceActive) {
+            VexoraAccessibilityService.foregroundPackage()
+                ?: prefs.getString("last_opened_app_package", null)
+        } else {
+            prefs.getString("last_opened_app_package", null)
+        } ?: return false
         val request = VexoraMediaCommandParser.parseForegroundMedia(raw, foreground) ?: return false
+
         if (request.action == "FIRST_RESULT") {
-            respond(VexoraAccessibilityService.perform("tap_first_result", ""))
+            if (!serviceActive) {
+                respond("İlk sonucu açabilmem için Android Erişilebilirlik ayarlarından VEXORA telefon kontrolünü etkinleştir.")
+            } else {
+                respond(VexoraAccessibilityService.perform("tap_first_result", ""))
+            }
             return true
         }
         val query = request.query?.trim().orEmpty()
         if (query.isBlank()) return false
 
+        if (VexoraAccessibilityService.isFinancialScreenActive()) {
+            respond("Güvenlik nedeniyle finans uygulamalarında arama veya seçim yapmıyorum.")
+            return true
+        }
         when (foreground) {
-            "com.google.android.youtube" -> openYouTubeSearch(query, autoOpenFirstResult = true)
-            "com.google.android.apps.youtube.music" -> searchInsideInstalledApp(
-                "youtube music", query, autoOpenFirstResult = true
+            "com.google.android.youtube" -> openYouTubeSearch(
+                query, autoOpenFirstResult = serviceActive
             )
-            "com.spotify.music" -> searchInsideInstalledApp(
-                "spotify", query, autoOpenFirstResult = true
-            )
-            "deezer.android.app" -> searchInsideInstalledApp(
-                "deezer", query, autoOpenFirstResult = true
-            )
+            "com.google.android.apps.youtube.music" -> {
+                if (serviceActive) searchInsideInstalledApp("youtube music", query, autoOpenFirstResult = true)
+                else {
+                    respond("YouTube Music açık. Şarkıyı uygulama içinde aramak için VEXORA telefon kontrolü iznini etkinleştir.")
+                }
+            }
+            "com.spotify.music" -> {
+                if (serviceActive) searchInsideInstalledApp("spotify", query, autoOpenFirstResult = true)
+                else respond("Spotify açık. İçinde arama yapmam için VEXORA telefon kontrolü iznini etkinleştir.")
+            }
+            "deezer.android.app" -> {
+                if (serviceActive) searchInsideInstalledApp("deezer", query, autoOpenFirstResult = true)
+                else respond("Deezer açık. İçinde arama yapmam için VEXORA telefon kontrolü iznini etkinleştir.")
+            }
             else -> return false
         }
         return true
