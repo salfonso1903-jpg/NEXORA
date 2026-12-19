@@ -43,4 +43,19 @@ class VexoraMediaCommandParserTest {
         assertEquals("mehmet yilmaz", parsed?.query)
         assertFalse(parsed?.isUsername ?: true)
     }
+
+    @Test fun doesNotTreatReelsNavigationAsAUserSearch() {
+        assertEquals(null, VexoraMediaCommandParser.parseInstagramSearch("Instagram'da Reels aç"))
+    }
+
+    @Test fun recognizesInstagramLaunchThenSearchCommand() {
+        val parsed = VexoraMediaCommandParser.parseInstagramSearch("Instagram'a gir Ahmet Yılmaz ara")
+        assertEquals("ahmet yilmaz", parsed?.query)
+    }
+
+    @Test fun recognizesYoutubeDenMusicCommand() {
+        val parsed = VexoraMediaCommandParser.parseYouTubeMusic("YouTube'den müzik aç")
+        assertTrue(parsed.recognized)
+        assertTrue(parsed.askForChoice)
+    }
 }
