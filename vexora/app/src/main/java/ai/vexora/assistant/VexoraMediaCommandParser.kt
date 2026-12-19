@@ -20,6 +20,11 @@ internal data class InAppSearchIntent(
     val query: String
 )
 
+internal data class AppNavigationIntent(
+    val destination: String,
+    val query: String? = null
+)
+
 
 internal object VexoraMediaCommandParser {
     private fun normalize(value: String): String =
@@ -72,6 +77,51 @@ internal object VexoraMediaCommandParser {
         }
 
         return YouTubeMusicIntent(false, null, false, false)
+    }
+
+    /**
+     * Interprets common in-app navigation requests without a cloud API.
+     * This is intentionally limited to deterministic navigation/search intents;
+     * it does not pretend to understand arbitrary tasks.
+     */
+    fun parseForegroundNavigation(raw: String, activeApp: String): AppNavigationIntent? {
+        val app = normalize(activeApp)
+        if (app !in setOf("instagram", "com.instagram.android", "whatsapp", "com.whatsapp",
+                "facebook", "com.facebook.katana", "tiktok", "com.zhiliaoapp.musically")) return null
+        var command = normalize(raw)
+            .replace(Regex("""^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"""), "")
+            .replace(Regex("""\\s+"""), " ").trim()
+
+        // A bare "X ara/bul" while inside Instagram means search for X.
+        if (app in setOf("instagram", "com.instagram.android") &&
+            (command.endsWith(" ara") || command.endsWith(" bul")) &&
+            !listOf("arama bolumu", "arama sekmesi", "bildirim", "mesaj", "reels", "hikaye", "profil").any { command.contains(it) }) {
+            val query = command.removeSuffix(" ara").removeSuffix(" bul")
+                .removePrefix("instagramda ").removePrefix("instagram'da ").trim()
+            if (query.isNotBlank() && query !in setOf("instagram", "kullanici", "hesap")) {
+                return AppNavigationIntent("SEARCH", query)
+            }
+        }
+
+        val words = command
+        return when {
+            app in setOf("instagram", "com.instagram.android", "facebook", "com.facebook.katana") &&
+                listOf("reels", "reel", "kisa videolar", "kisa video").any { words.contains(it) } ->
+                AppNavigationIntent("REELS")
+            listOf("mesajlar", "mesajlarim", "mesaj kutusu", "gelen kutusu", "dm", "direct", "inbox").any { words.contains(it) } ->
+                AppNavigationIntent("MESSAGES")
+            listOf("bildirim", "hareketler", "activity", "notifications", "etkilesim").any { words.contains(it) } ->
+                AppNavigationIntent("ACTIVITY")
+            listOf("hikaye", "hikayeler", "story", "stories").any { words.contains(it) } ->
+                AppNavigationIntent("STORIES")
+            listOf("arama bolumu", "arama sekmesi", "arama sayfasi", "kesfet", "search bolumu", "search tab").any { words.contains(it) } ->
+                AppNavigationIntent("SEARCH")
+            listOf("profilim", "profil bolumu", "profil sayfasi", "profile").any { words.contains(it) } ->
+                AppNavigationIntent("PROFILE")
+            listOf("ana sayfa", "anasayfa", "ana akis", "akis", "home", "feed").any { words.contains(it) } ->
+                AppNavigationIntent("HOME")
+            else -> null
+        }
     }
 
     fun parseInAppSearch(raw: String): InAppSearchIntent? {
