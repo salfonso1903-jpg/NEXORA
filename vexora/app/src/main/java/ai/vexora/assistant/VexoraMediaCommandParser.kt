@@ -25,6 +25,11 @@ internal data class AppNavigationIntent(
     val query: String? = null
 )
 
+internal data class ForegroundMediaIntent(
+    val action: String,
+    val query: String? = null
+)
+
 
 internal object VexoraMediaCommandParser {
     private fun normalize(value: String): String =
@@ -77,6 +82,67 @@ internal object VexoraMediaCommandParser {
         }
 
         return YouTubeMusicIntent(false, null, false, false)
+    }
+
+    /**
+     * Interprets a song/video title or a "first result" follow-up while a media app
+     * is already open. The app name is not required again.
+     */
+    fun parseForegroundMedia(raw: String, activeApp: String): ForegroundMediaIntent? {
+        val app = normalize(activeApp)
+        val mediaApps = setOf(
+            "com.google.android.youtube",
+            "com.google.android.apps.youtube.music",
+            "com.spotify.music",
+            "deezer.android.app"
+        )
+        if (app !in mediaApps) return null
+
+        var command = normalize(raw)
+            .replace(Regex("""^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"""), "")
+            .replace(Regex("""^(lutfen|bana|simdi|su|bu)\\s+"""), "")
+            .replace(Regex("""\\s+"""), " ")
+            .trim()
+
+        val firstResultPhrases = listOf(
+            "en bastaki", "en ustteki", "ilk sonucu", "ilk sarkiyi",
+            "ilk muzigi", "ilk videoyu", "birinci sonucu", "birinci sarkiyi",
+            "ustteki muzik", "ustteki sarki", "bastaki muzik", "bastaki sarki"
+        )
+        if (firstResultPhrases.any { command.contains(it) }) {
+            return ForegroundMediaIntent("FIRST_RESULT")
+        }
+
+        val hasOpenVerb = listOf("ac", "cal", "oynat", "dinle", "dinlet", "bul", "ara").any {
+            command.endsWith(" $it") || command == it
+        }
+        val suffixes = listOf(
+            "muzigini ac", "muzigi ac", "sarkisini ac", "sarkiyi ac",
+            "muzik ac", "sarki ac", "videoyu ac", "video ac",
+            "muzigini cal", "muzigi cal", "sarkisini cal", "sarkiyi cal",
+            "muzik cal", "sarki cal", "muzigi oynat", "sarkiyi oynat",
+            "videoyu oynat", "muzik dinle", "sarki dinle", "muzigi dinle",
+            "sarkiyi dinle", "muzik bul", "sarki bul", "muzik ara", "sarki ara",
+            "ac", "cal", "oynat", "dinle", "dinlet", "bul", "ara"
+        )
+        for (suffix in suffixes) {
+            if (command.endsWith(" $suffix")) {
+                command = command.removeSuffix(" $suffix").trim()
+                break
+            }
+        }
+        command = command
+            .removePrefix("youtube'da ").removePrefix("youtube da ")
+            .removePrefix("youtube'den ").removePrefix("youtube den ")
+            .removePrefix("youtube'dan ").removePrefix("youtube dan ")
+            .removePrefix("youtube music ").removePrefix("spotify ")
+            .removePrefix("sarkisini ").removePrefix("sarkiyi ")
+            .removePrefix("muzigini ").removePrefix("muzigi ")
+            .trim()
+
+        if (!hasOpenVerb && command.isBlank()) return null
+        if (command in setOf("muzik", "sarki", "video", "youtube", "spotify")) return null
+        return if (command.isNotBlank()) ForegroundMediaIntent("SEARCH_AND_OPEN", command) else null
     }
 
     /**
