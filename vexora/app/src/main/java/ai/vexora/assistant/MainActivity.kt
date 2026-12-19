@@ -737,7 +737,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }.onFailure { respond("Arama ekranı açılamadı.") }
     }
 
-    private fun searchInsideInstalledApp(appName: String, query: String) {
+    private fun searchInsideInstalledApp(
+        appName: String,
+        query: String,
+        autoOpenFirstResult: Boolean = false
+    ) {
         if (query.isBlank()) {
             respond("$appName içinde ne arayayım?")
             return
@@ -756,7 +760,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }
         listenHandler.postDelayed({
             val focused = VexoraAccessibilityService.perform("focus_search_field", "")
-            if (!norm(focused).contains("odakland")) {
+            if (!norm(focused).contains("odakland") && !norm(focused).contains("zaten hazir")) {
                 val openedSearch = listOf("Ara", "Search", "Keşfet", "Explore", "Bul")
                     .firstNotNullOfOrNull { label ->
                         VexoraAccessibilityService.perform("tap_text", label)
@@ -769,7 +773,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             listenHandler.postDelayed({
                 var focus = VexoraAccessibilityService.perform("focus_search_field", "")
-                if (!norm(focus).contains("odakland")) {
+                if (!norm(focus).contains("odakland") && !norm(focus).contains("zaten hazir")) {
                     val clickedField = listOf("Ara", "Search", "Arama", "Search here")
                         .firstNotNullOfOrNull { label ->
                             VexoraAccessibilityService.perform("tap_text", label)
@@ -785,10 +789,19 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
                 }
                 val typed = VexoraAccessibilityService.perform("type_text", query)
                 if (norm(typed).contains("metni yaz")) {
+                    val submitted = VexoraAccessibilityService.perform("submit_search", "")
                     listenHandler.postDelayed({
-                        val screen = VexoraAccessibilityService.perform("read_screen", "")
-                        respond("$appName içinde '$query' aramasını girdim. Sonuçları kontrol et. ${screen.take(350)}")
-                    }, 1100L)
+                        if (autoOpenFirstResult) {
+                            val opened = VexoraAccessibilityService.perform("tap_first_result", "")
+                            respond(if (norm(opened).contains("ilk arama sonucunu actim") ||
+                                norm(opened).contains("ilk arama sonucuna dokunma hareketini"))
+                                "$appName içinde '$query' aramasının ilk sonucunu açtım. $opened"
+                            else "$appName içinde '$query' aramasını yaptım ancak ilk sonucu açamadım: $opened")
+                        } else {
+                            val screen = VexoraAccessibilityService.perform("read_screen", "")
+                            respond("$appName içinde '$query' aramasını yaptım. ${submitted}. ${screen.take(350)}")
+                        }
+                    }, if (autoOpenFirstResult) 1900L else 1100L)
                 } else {
                     respond("$appName arama alanına yazamadım: $typed")
                 }
@@ -800,6 +813,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         "whatsapp" -> "com.whatsapp"
         "instagram" -> "com.instagram.android"
         "youtube" -> "com.google.android.youtube"
+        "youtube music", "youtube muzik" -> "com.google.android.apps.youtube.music"
+        "spotify" -> "com.spotify.music"
+        "deezer" -> "deezer.android.app"
         "tiktok" -> "com.zhiliaoapp.musically"
         "telegram" -> "org.telegram.messenger"
         "facebook" -> "com.facebook.katana"
@@ -2260,6 +2276,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             "whatsapp" to listOf("com.whatsapp", "com.whatsapp.w4b"),
             "instagram" to listOf("com.instagram.android"),
             "youtube" to listOf("com.google.android.youtube"),
+            "youtube music" to listOf("com.google.android.apps.youtube.music"),
+            "spotify" to listOf("com.spotify.music"),
+            "deezer" to listOf("deezer.android.app"),
             "facebook" to listOf("com.facebook.katana"),
             "messenger" to listOf("com.facebook.orca"),
             "tiktok" to listOf("com.zhiliaoapp.musically"),
@@ -2661,7 +2680,7 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         }, 1100L)
     }
 
-    private fun openYouTubeSearch(query: String) {
+    private fun openYouTubeSearch(query: String, autoOpenFirstResult: Boolean = true) {
         if (query.isBlank()) {
             awaitingYouTubeChoice = true
             respond("YouTube'da hangi müziği veya videoyu açmamı istersin?")
@@ -2678,7 +2697,18 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             } else {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            respond("YouTube'da '$query' için sonuçları açtım. Doğru şarkıyı veya videoyu sonuçlardan seçebilirsin.")
+            if (autoOpenFirstResult && VexoraAccessibilityService.isActive()) {
+                status.text = "YouTube'da '$query' aranıyor; ilk sonuç açılacak."
+                listenHandler.postDelayed({
+                    val opened = VexoraAccessibilityService.perform("tap_first_result", "")
+                    respond(if (norm(opened).contains("ilk arama sonucunu actim") ||
+                        norm(opened).contains("ilk arama sonucuna dokunma hareketini"))
+                        "YouTube'da '$query' aramasının ilk sonucunu açtım. $opened"
+                    else "YouTube'da '$query' arama sonuçlarını açtım fakat ilk sonucu seçemedim: $opened")
+                }, 2500L)
+            } else {
+                respond("YouTube'da '$query' için arama sonuçlarını açtım. İlk sonucu otomatik seçmek için VEXORA telefon kontrolü izni açık olmalı.")
+            }
         } catch (_: Exception) {
             respond("YouTube aramasını açamadım. YouTube'un yüklü ve güncel olduğundan emin ol.")
         }
