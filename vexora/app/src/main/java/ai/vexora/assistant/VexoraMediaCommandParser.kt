@@ -1,0 +1,90 @@
+package ai.vexora.assistant
+
+import java.text.Normalizer
+import java.util.Locale
+
+internal data class YouTubeMusicIntent(
+    val recognized: Boolean,
+    val query: String?,
+    val askForChoice: Boolean,
+    val isChangeRequest: Boolean
+)
+
+internal data class InstagramSearchIntent(
+    val query: String,
+    val isUsername: Boolean
+)
+
+internal object VexoraMediaCommandParser {
+    private fun normalize(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale("tr", "TR")), Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .replace("ı", "i")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    fun parseYouTubeMusic(raw: String): YouTubeMusicIntent {
+        val command = normalize(raw)
+            .replace(Regex("^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+        val changePhrases = listOf(
+            "muzigi degistir", "muzik degistir", "baska muzik", "baska sarki",
+            "sarki degistir", "videoyu degistir", "baska video", "baska bir sarki"
+        )
+        val change = changePhrases.firstOrNull { command.startsWith(it) }
+        if (change != null) {
+            val query = command.removePrefix(change)
+                .removePrefix(" ac").removePrefix(" cal").trim()
+            return YouTubeMusicIntent(
+                recognized = true,
+                query = query.takeIf { it.isNotBlank() },
+                askForChoice = query.isBlank(),
+                isChangeRequest = true
+            )
+        }
+
+        val prefixes = listOf(
+            "youtube'dan muzik ac", "youtube dan muzik ac",
+            "youtube'da muzik ac", "youtube da muzik ac",
+            "youtube muzik ac", "youtube'dan sarki ac", "youtube dan sarki ac"
+        )
+        val musicPrefix = prefixes.firstOrNull { command.startsWith(it) }
+        if (musicPrefix != null) {
+            val query = command.removePrefix(musicPrefix).trim()
+            return YouTubeMusicIntent(true, query.takeIf { it.isNotBlank() }, query.isBlank(), false)
+        }
+
+        val generalPrefixes = listOf("youtube'da ", "youtube da ", "youtube'dan ", "youtube dan ")
+        val prefix = generalPrefixes.firstOrNull { command.startsWith(it) }
+        if (prefix != null) {
+            var query = command.removePrefix(prefix).trim()
+            query = query.removePrefix("ara ").removePrefix("muzik ").removePrefix("sarki ").trim()
+            query = query.removeSuffix(" muzik ac").removeSuffix(" sarki ac")
+                .removeSuffix(" videoyu ac").removeSuffix(" videoyu oynat")
+                .removeSuffix(" ac").removeSuffix(" cal").removeSuffix(" oynat").trim()
+            return YouTubeMusicIntent(true, query.takeIf { it.isNotBlank() }, query.isBlank(), false)
+        }
+
+        return YouTubeMusicIntent(false, null, false, false)
+    }
+
+    fun parseInstagramSearch(raw: String): InstagramSearchIntent? {
+        var command = normalize(raw)
+            .replace(Regex("^(hey\\s+)?(vexora|veksora)\\s*[,;:]?\\s*"), "")
+        val prefixes = listOf(
+            "instagram'da ", "instagram da ", "instagramda ",
+            "insta'da ", "insta da ", "instada "
+        )
+        val prefix = prefixes.firstOrNull { command.startsWith(it) } ?: return null
+        command = command.removePrefix(prefix).trim()
+        command = command.removePrefix("kullanici adini ").removePrefix("kullanici adi ")
+            .removePrefix("isim ").removePrefix("hesabi ").trim()
+        command = command.removeSuffix(" kullanici adini ara")
+            .removeSuffix(" kullanici adi ara").removeSuffix(" profilini bul")
+            .removeSuffix(" profilini ara").removeSuffix(" ara").removeSuffix(" bul").trim()
+        command = command.removePrefix("@").trim()
+        if (command.isBlank()) return null
+        val isUsername = !command.contains(' ') &&
+            Regex("^[a-z0-9._]{1,30}$").matches(command)
+        return InstagramSearchIntent(command, isUsername)
+    }
+}
