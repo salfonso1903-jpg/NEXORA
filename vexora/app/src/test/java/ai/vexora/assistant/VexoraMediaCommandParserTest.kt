@@ -107,6 +107,34 @@ class VexoraMediaCommandParserTest {
         assertEquals("REELS", parsed?.destination)
     }
 
+    @Test fun parsesLooseTurkishInstagramMessagesPhrase() {
+        val parsed = VexoraMediaCommandParser.parseForegroundNavigation(
+            "lütfen dm'lerimi aç", "com.instagram.android"
+        )
+        assertEquals("MESSAGES", parsed?.destination)
+    }
+
+    @Test fun parsesNotificationsShowPhrase() {
+        val parsed = VexoraMediaCommandParser.parseForegroundNavigation(
+            "bana bildirimlerimi göster", "com.instagram.android"
+        )
+        assertEquals("ACTIVITY", parsed?.destination)
+    }
+
+    @Test fun parsesReelsPageNavigation() {
+        val parsed = VexoraMediaCommandParser.parseForegroundNavigation(
+            "Reels sayfasına geç", "com.instagram.android"
+        )
+        assertEquals("REELS", parsed?.destination)
+    }
+
+    @Test fun parsesSearchPartNavigation() {
+        val parsed = VexoraMediaCommandParser.parseForegroundNavigation(
+            "arama kısmını aç", "com.instagram.android"
+        )
+        assertEquals("SEARCH", parsed?.destination)
+    }
+
     @Test fun doesNotStealInstagramOrYoutubeSpecialSearch() {
         assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("Instagram'da Ahmet ara"))
         assertEquals(null, VexoraMediaCommandParser.parseInAppSearch("YouTube'da Tarkan ara"))
