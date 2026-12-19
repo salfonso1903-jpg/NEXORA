@@ -134,6 +134,20 @@ class VexoraAccessibilityService : AccessibilityService() {
         else "Bu alana metin yazılamadı."
     }
 
+    private fun submitSearch(): String {
+        val root = currentRoot() ?: return "Arama ekranı bulunamadı."
+        if (isFinancialScreen(root)) return "Güvenlik için finans ekranlarında arama gönderemem."
+        val field = nodes(root).firstOrNull {
+            it.isVisibleToUser && it.isEditable && it.isFocused && it.isEnabled && !isSensitiveField(it)
+        } ?: return "Gönderilecek etkin arama alanı bulamadım."
+        return if (Build.VERSION.SDK_INT >= 30 &&
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+            "Arama isteğini gönderdim."
+        } else {
+            "Arama metni alana yazıldı. Sonuçları görmek için klavyedeki Ara tuşuna dokun."
+        }
+    }
+
     private fun scroll(direction: String): String {
         val root = currentRoot() ?: return "Kaydırılacak ekran bulunamadı."
         if (isFinancialScreen(root)) return "Güvenlik için bankacılık ve ödeme ekranlarında otomatik kaydırma kapalı."
@@ -250,6 +264,7 @@ class VexoraAccessibilityService : AccessibilityService() {
                 "tap_text" -> clickText(value)
                 "type_text" -> typeText(value)
                 "focus_search_field" -> focusSearchField()
+                "submit_search" -> submitSearch()
                 "scroll_down" -> scroll("down")
                 "scroll_up" -> scroll("up")
                 "read_screen" -> readScreen()
