@@ -2,6 +2,8 @@ package ai.vexora.assistant
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
@@ -18,7 +20,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Environment
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.*
 import android.speech.tts.TextToSpeech
@@ -43,11 +47,21 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var heard: TextView
     private lateinit var mic: Button
-    companion object { @Volatile var isActivityVisible: Boolean = false }
+    companion object {
+        @Volatile var isActivityVisible: Boolean = false
+        private const val REQUEST_CAPTURE_PHOTO = 51
+        private const val REQUEST_CAPTURE_VIDEO = 52
+        private const val REQUEST_PICK_SHARE_MEDIA = 53
+    }
     private val tr = Locale("tr", "TR")
     private var paused = false
     private var continuousMode = false
     private var awaitingYouTubeChoice = false
+    private var awaitingGoogleSearchChoice = false
+    private var captureOutputUri: Uri? = null
+    private var captureIsVideo = false
+    private var shareAfterCapture = false
+    private var pendingMediaShareTarget: String? = null
     private val listenHandler = Handler(Looper.getMainLooper())
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
