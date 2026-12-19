@@ -484,10 +484,9 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             .setTitle("VEXORA telefon kontrolü: erişim ve veri kullanımı")
             .setMessage(
                 "VEXORA telefon kontrolü, verdiğin komutları yerine getirmek için açık olan uygulamanın erişilebilir arayüzündeki görünür metinleri ve düğmeleri cihaz üzerinde okuyabilir; görünür öğelere dokunabilir, sayfayı kaydırabilir ve odaktaki normal metin alanına yazabilir. Bu hizmet yalnızca Android ayarlarında ayrıca sen etkinleştirirsen çalışır.\\n\\n" +
-                    "Ekran içeriği varsayılan olarak cihazda işlenir ve buluta gönderilmez. Yalnızca VEXORA ayarlarından ayrıca 'Ekran metni paylaşımı' seçeneğini açarsan, desteklenen finans dışı uygulamaların erişilebilir ekran metni çevrim içi yapay zekâ isteğine eklenebilir. Bu paylaşımı istediğin zaman kapatabilirsin.\\n\\n" +
+                    "Ekran metni varsayılan olarak cihazda işlenir ve bu Accessibility hizmeti tarafından buluta gönderilmez. Yalnızca VEXORA ayarlarından ayrıca 'Ekran metni paylaşımı' seçeneğini açarsan, desteklenen finans dışı uygulamaların erişilebilir ekran metni çevrim içi yapay zekâ isteğine eklenebilir. Bu paylaşımı istediğin zaman kapatabilirsin.\\n\\n" +
                     "Banka/ödeme ekranlarında VEXORA ekran okumayı ve otomatik dokunma/yazmayı engeller; parola, PIN, OTP ve CVV alanlarına yazmaz. Bazı uygulamalar erişilebilir içerik sağlamaz veya otomasyonu engeller; bu nedenle her uygulama ve her işlem desteklenmeyebilir.\\n\\n" +
-                    "VEXORA, sesli 'uygulama aç' komutu için telefondaki uygulama adlarını cihaz üzerinde arar. Rehber ve bildirim erişimi ayrı izinlerdir. Mikrofon sesi yerel Türkçe tanımada cihazda işlenir; çevrim içi yapay zekâ etkinleştirilirse yalnızca istekte gönderilen metinler sunucuya gider.\\n\\n" +
-                    "Kabul edersen bu erişimi kullanmak istediğini onaylamış olursun. Bu onay Android izninin kendisi değildir; Accessibility hizmetini Android ayarlarında ayrıca sen açarsın."
+                    "Bu açıklama yalnızca Android AccessibilityService erişimini kapsar. Kabul edersen bu erişimi kullanmak istediğini onaylamış olursun. Bu onay Android izninin kendisi değildir; hizmeti Android ayarlarında ayrıca sen açarsın."
             )
             .setPositiveButton("Okudum ve kabul ediyorum") { _, _ ->
                 prefs.edit()
@@ -501,6 +500,34 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
             }
             .setNegativeButton("Kabul etmiyorum", null)
             .setCancelable(false)
+            .show()
+    }
+
+    /**
+     * Separate just-in-time disclosure for installed-app inventory lookup.
+     * No app inventory scan is performed until the user accepts this prompt.
+     */
+    private fun showInstalledAppSearchDisclosure(onAccepted: () -> Unit) {
+        if (prefs.getBoolean("installed_app_search_ack", false)) {
+            onAccepted()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Telefondaki uygulamaları bulma")
+            .setMessage(
+                "Bir uygulamanın adını söyleyerek açabilmen için VEXORA, yüklü uygulamaların adlarını cihaz üzerinde arayabilir. Bu arama, uygulamayı bulup açmak için kullanılır; uygulama listesi VEXORA sunucusuna gönderilmez ve reklam/analiz amacıyla kullanılmaz.\\n\\n" +
+                    "Bu özellik tüm yüklü uygulamaları bulabilmek için geniş uygulama görünürlüğü ister. Kabul etmezsen VEXORA yalnızca adı önceden desteklenen uygulamaları doğrudan açabilir; diğer uygulamaları ada göre bulamaz."
+            )
+            .setPositiveButton("Cihazda aramaya izin ver") { _, _ ->
+                prefs.edit()
+                    .putBoolean("installed_app_search_ack", true)
+                    .putLong("installed_app_search_ack_at", System.currentTimeMillis())
+                    .apply()
+                onAccepted()
+            }
+            .setNegativeButton("Şimdi değil") { _, _ ->
+                respond("Diğer uygulamaları ada göre arama izni vermedin. Desteklenen uygulamaları doğrudan açabilirim.")
+            }
             .show()
     }
 
@@ -2449,7 +2476,11 @@ class MainActivity : FragmentActivity(), TextToSpeech.OnInitListener {
         val direct = packageAliases[normalizedQuery].orEmpty().firstNotNullOfOrNull { packageName ->
             packageManager.getLaunchIntentForPackage(packageName)?.let { packageName to it }
         }
-        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        if (direct == null && !prefs.getBoolean("installed_app_search_ack", false)) {
+            showInstalledAppSearchDisclosure { launchApp(query, announce) }
+            return true
+        }
+        val apps = packageManager.getInstalledApplications(0)
         val match = apps.firstOrNull { norm(packageManager.getApplicationLabel(it).toString()) == normalizedQuery }
             ?: apps.firstOrNull {
                 val label = norm(packageManager.getApplicationLabel(it).toString())
