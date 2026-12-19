@@ -76,9 +76,9 @@ internal object VexoraMediaCommandParser {
 
     fun parseInAppSearch(raw: String): InAppSearchIntent? {
         val command = normalize(raw)
-            .replace(Regex("^(hey\\\\s+)?(vexora|veksora)\\\\s*[,;:]?\\\\s*"), "")
+            .replace(Regex("""^(hey\s+)?(vexora|veksora)\s*[,;:]?\s*"""), "")
         val match = Regex(
-            """^(.+?)(?:['’](?:da|de|ta|te)|\\\\s+(?:da|de|ta|te))\\\\s+(.+?)\\\\s+(?:ara|bul)$"""
+            """^(.+?)(?:['’](?:da|de|ta|te)|\s+(?:da|de|ta|te))\s+(.+?)\s+(?:ara|bul)$"""
         ).find(command) ?: return null
         val app = match.groupValues[1].trim()
         val query = match.groupValues[2].trim()
