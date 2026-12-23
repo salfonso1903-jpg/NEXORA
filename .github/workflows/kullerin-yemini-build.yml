@@ -1,0 +1,50 @@
+name: Build Kullerin Yemini v4.7 APK
+on:
+  push:
+    branches:
+      - game/kullerin-yemini-build
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download game source archive
+        run: |
+          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://ucd95212fcb90a1c6d73bb7f9e23.dl.dropboxusercontent.com/cd/0/get/DOVVPjJcEqbqabHi2qlXSmG-bJyGb8sXHzCYjeAjqfShDOf9I5oCDjs2w_zEMr8tM8UcTPJftTTb2J-q-Ac9hjIWb15XA6FTXrf0jvpVoUIap-SIA-EgGACHXKYKxUtiC4IGsjLHT7DBqfKa1sBzpVdHT2jAfLbZ1miON7UDbULBZA/file?c_luid=3101f471'
+          mkdir -p /tmp/kullerin-yemini
+          unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
+      - name: Locate Android project
+        run: |
+          PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\n' | head -n 1)"
+          test -n "$PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          cp -a "$PROJECT_DIR" ./KULLERIN_YEMINI
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Validate game source and assets
+        working-directory: KULLERIN_YEMINI
+        run: python3 tools/check_game.py
+      - name: Build installable debug APK
+        working-directory: KULLERIN_YEMINI
+        run: gradle --no-daemon clean :app:assembleDebug
+      - name: Verify APK
+        working-directory: KULLERIN_YEMINI
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          file app/build/outputs/apk/debug/app-debug.apk
+          aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KULLERIN-YEMINI-v4.7-debug-apk
+          path: KULLERIN_YEMINI/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
