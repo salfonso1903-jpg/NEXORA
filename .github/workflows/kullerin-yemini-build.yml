@@ -8,26 +8,31 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Download game source archive
         run: |
-          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://ucd95212fcb90a1c6d73bb7f9e23.dl.dropboxusercontent.com/cd/0/get/DOVVPjJcEqbqabHi2qlXSmG-bJyGb8sXHzCYjeAjqfShDOf9I5oCDjs2w_zEMr8tM8UcTPJftTTb2J-q-Ac9hjIWb15XA6FTXrf0jvpVoUIap-SIA-EgGACHXKYKxUtiC4IGsjLHT7DBqfKa1sBzpVdHT2jAfLbZ1miON7UDbULBZA/file?c_luid=3101f471'
+          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uca47a24caa34a5022c4b709db59.dl.dropboxusercontent.com/cd/0/get/DOW54kOb2vNHihqT1og7QqBrGSoxcEbJ5HhT3XXh23rCr8SsGKtlOnz1xWZxod_YmAehH-g_OHsj5BvMqaKEEn-EFbxmHkHPua5Or3DFxF30jn4dI_Y5bu6lO3XpeYECAOahuB29qb1BzdaCZm6KO9VxTTcM9C8DP2bIiX_oDFn8og/file?c_luid=3101f471'
           mkdir -p /tmp/kullerin-yemini
           unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
       - name: Locate Android project
         run: |
           PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\n' | head -n 1)"
           test -n "$PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           cp -a "$PROJECT_DIR" ./KULLERIN_YEMINI
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -42,7 +47,7 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           file app/build/outputs/apk/debug/app-debug.apk
-          aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
           name: KULLERIN-YEMINI-v4.7-debug-apk
