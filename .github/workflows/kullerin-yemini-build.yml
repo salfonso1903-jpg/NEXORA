@@ -20,7 +20,7 @@ jobs:
           unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
       - name: Locate Android project
         run: |
-          PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\\n' | head -n 1)"
+          PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\n' | head -n 1)"
           test -n "$PROJECT_DIR"
           cp -a "$PROJECT_DIR" ./KULLERIN_YEMINI
       - name: Apply v4.8 visual and camera improvements
@@ -42,7 +42,7 @@ jobs:
               "cameraDist=zone==='city'?10.5:zone==='villa'?9.4:zone==='hinterland'?11.5:8.5":"cameraDist=zone==='city'?8.5:zone==='villa'?7.8:zone==='hinterland'?9.5:6.8",
               "const wanted=Math.max(3.25,Math.min(13,Number(requested)||8.5));":"const wanted=Math.max(3.0,Math.min(13,Number(requested)||6.8));",
               "draw(meshes.sphere,mul(root,mul(T(0,1.99+Math.sin(elapsed*1.55+(a.phase||0))*.009,-.015),mul(RZ(-lean*.28),S(.552,.67,.51)))),face,2);":"draw(meshes.head,mul(root,mul(T(0,1.99+Math.sin(elapsed*1.55+(a.phase||0))*.009,-.015),mul(RZ(-lean*.28),S(.65,.67,.70)))),face,2);",
-              "{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},":"{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},\\n {id:'ultra',label:'ULTRA',min:1.0,max:1.25,stepDown:.08,stepUp:.025},",
+              "{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},":"{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},\n {id:'ultra',label:'ULTRA',min:1.0,max:1.25,stepDown:.08,stepUp:.025},",
               "localStorage.setItem('arena_quality_mode_v47',qualityMode.id)":"localStorage.setItem('arena_quality_mode_v48',qualityMode.id)",
               "localStorage.getItem('arena_quality_mode_v47')":"localStorage.getItem('arena_quality_mode_v48')",
               "let target=[player.x,1.0,player.z],camH=worldZone==='city'?6.0:worldZone==='villa'?5.8:worldZone==='hinterland'?7.0:5.3;":"let target=[player.x,1.0,player.z],camH=worldZone==='city'?4.0:worldZone==='villa'?3.8:worldZone==='hinterland'?4.4:3.55;",
@@ -72,7 +72,7 @@ jobs:
               if p.exists():
                   s=p.read_text(encoding='utf-8')
                   s=s.replace('v4.7','v4.8').replace('v4.6','v4.7').replace('versionCode 47','versionCode 48').replace('versionName 4.7','versionName 4.8').replace('v47','v48')
-                  s+='\\n\\nv4.8: Kamera daha düşük ve yakın üçüncü şahıs açısına alındı; karakter kafa silueti yenilendi; ULTRA grafik kipi eklendi.\\n'
+                  s+='\n\nv4.8: Kamera daha düşük ve yakın üçüncü şahıs açısına alındı; karakter kafa silueti yenilendi; ULTRA grafik kipi eklendi.\n'
                   p.write_text(s,encoding='utf-8')
           print('Applied Kullerin Yemini v4.8 patch')
           PY
