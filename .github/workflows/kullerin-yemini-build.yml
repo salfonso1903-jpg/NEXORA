@@ -1,4 +1,4 @@
-name: Build Kullerin Yemini v4.7 APK
+name: Build Kullerin Yemini v4.8 APK
 on:
   push:
     branches:
@@ -12,16 +12,73 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
+      - uses: actions/checkout@v4
       - name: Download game source archive
         run: |
-          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uca47a24caa34a5022c4b709db59.dl.dropboxusercontent.com/cd/0/get/DOW54kOb2vNHihqT1og7QqBrGSoxcEbJ5HhT3XXh23rCr8SsGKtlOnz1xWZxod_YmAehH-g_OHsj5BvMqaKEEn-EFbxmHkHPua5Or3DFxF30jn4dI_Y5bu6lO3XpeYECAOahuB29qb1BzdaCZm6KO9VxTTcM9C8DP2bIiX_oDFn8og/file?c_luid=3101f471'
+          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uc770aa9ae57ad943273033bc12c.dl.dropboxusercontent.com/cd/0/get/DOamI70cvZ4oay82XxJiZgmv__WS0RwHuAqENiJ_nB-ySP728zFBlQXztyJOo3s_ZuM2WVcL3WbpkXGgx2SCKUVDgdjQPYPyHrh5fOttiWkSQtDApuD57pYenmj3TGelLgbA5U3XjHpgtMUjPj1oNF2I6YXB5-dgdxGaXqxg65YFZA/file?c_luid=3101f471'
           mkdir -p /tmp/kullerin-yemini
           unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
       - name: Locate Android project
         run: |
-          PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\n' | head -n 1)"
+          PROJECT_DIR="$(find /tmp/kullerin-yemini -type f -name settings.gradle -printf '%h\\n' | head -n 1)"
           test -n "$PROJECT_DIR"
           cp -a "$PROJECT_DIR" ./KULLERIN_YEMINI
+      - name: Apply v4.8 visual and camera improvements
+        working-directory: KULLERIN_YEMINI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('.')
+          htmlp=root/'app/src/main/assets/index.html'
+          s=htmlp.read_text(encoding='utf-8')
+          repls={
+              '<title>ARENA: Küllerin Yemini — Android v4.4</title>':'<title>Küllerin Yemini — Android v4.8</title>',
+              "localStorage.setItem('arena3d47',raw)":"localStorage.setItem('arena3d48',raw)",
+              "const keys=['arena3d47','arena3d46'":"const keys=['arena3d48','arena3d47','arena3d46'",
+              "let enemies=[],wave=1,gold=0,kills=0,playing=false,paused=false,elapsed=180,shake=0,cameraYaw=0,cameraDist=8.5,cameraResolvedDist=8.5":"let enemies=[],wave=1,gold=0,kills=0,playing=false,paused=false,elapsed=180,shake=0,cameraYaw=0,cameraDist=6.8,cameraResolvedDist=6.8",
+              "cameraYaw=0;cameraDist=8.5;cameraResolvedDist=8.5;player.x=0;player.z=7":"cameraYaw=0;cameraDist=6.8;cameraResolvedDist=6.8;player.x=0;player.z=7",
+              "Math.max(5.5,Math.min(13,Number(d.cameraDist)))":"Math.max(5.0,Math.min(13,Number(d.cameraDist)))",
+              "Number(d.cameraDist))):8.5":"Number(d.cameraDist))):6.8",
+              "cameraDist=zone==='city'?10.5:zone==='villa'?9.4:zone==='hinterland'?11.5:8.5":"cameraDist=zone==='city'?8.5:zone==='villa'?7.8:zone==='hinterland'?9.5:6.8",
+              "const wanted=Math.max(3.25,Math.min(13,Number(requested)||8.5));":"const wanted=Math.max(3.0,Math.min(13,Number(requested)||6.8));",
+              "draw(meshes.sphere,mul(root,mul(T(0,1.99+Math.sin(elapsed*1.55+(a.phase||0))*.009,-.015),mul(RZ(-lean*.28),S(.552,.67,.51)))),face,2);":"draw(meshes.head,mul(root,mul(T(0,1.99+Math.sin(elapsed*1.55+(a.phase||0))*.009,-.015),mul(RZ(-lean*.28),S(.65,.67,.70)))),face,2);",
+              "{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},":"{id:'auto',label:'OTOMATİK',min:.76,max:1.02,stepDown:.08,stepUp:.04},\\n {id:'ultra',label:'ULTRA',min:1.0,max:1.25,stepDown:.08,stepUp:.025},",
+              "localStorage.setItem('arena_quality_mode_v47',qualityMode.id)":"localStorage.setItem('arena_quality_mode_v48',qualityMode.id)",
+              "localStorage.getItem('arena_quality_mode_v47')":"localStorage.getItem('arena_quality_mode_v48')",
+              "let target=[player.x,1.0,player.z],camH=worldZone==='city'?6.0:worldZone==='villa'?5.8:worldZone==='hinterland'?7.0:5.3;":"let target=[player.x,1.0,player.z],camH=worldZone==='city'?4.0:worldZone==='villa'?3.8:worldZone==='hinterland'?4.4:3.55;",
+              "version:47,meshes:":"version:48,meshes:",
+              "version:47,rebelStage":"version:48,rebelStage",
+              "const data={version:47,":"const data={version:48,",
+              "ÇEVRİMDIŞI SÜRÜM v3.1":"ÇEVRİMDIŞI SÜRÜM v4.8",
+          }
+          for old,new in repls.items():
+              count=s.count(old)
+              expected=2 if old in ("Math.max(5.5,Math.min(13,Number(d.cameraDist)))","version:47,rebelStage") else 1
+              if count!=expected:
+                  raise SystemExit(f'Patch mismatch: expected {expected}, got {count}: {old[:70]}')
+              s=s.replace(old,new)
+          htmlp.write_text(s,encoding='utf-8')
+          p=root/'app/build.gradle'
+          s=p.read_text(encoding='utf-8').replace('versionCode 47','versionCode 48').replace("versionName '4.7'","versionName '4.8'")
+          p.write_text(s,encoding='utf-8')
+          p=root/'app/src/main/assets/sw.js'
+          s=p.read_text(encoding='utf-8').replace('kuller-arena-v47-offline','kuller-arena-v48-offline')
+          p.write_text(s,encoding='utf-8')
+          p=root/'tools/check_game.py'
+          s=p.read_text(encoding='utf-8').replace('versionCode 47','versionCode 48').replace("versionName '4.7'","versionName '4.8'").replace('kuller-arena-v47-offline','kuller-arena-v48-offline').replace("localStorage.setItem('arena3d47',raw)","localStorage.setItem('arena3d48',raw)").replace('Android v4.7 / PWA v47','Android v4.8 / PWA v48')
+          p.write_text(s,encoding='utf-8')
+          for name in ['README_TR.md','TEST_RAPORU_v4_7_TR.txt','BUILD_NOTES_TR.txt']:
+              p=root/name
+              if p.exists():
+                  s=p.read_text(encoding='utf-8')
+                  s=s.replace('v4.7','v4.8').replace('v4.6','v4.7').replace('versionCode 47','versionCode 48').replace('versionName 4.7','versionName 4.8').replace('v47','v48')
+                  s+='\\n\\nv4.8: Kamera daha düşük ve yakın üçüncü şahıs açısına alındı; karakter kafa silueti yenilendi; ULTRA grafik kipi eklendi.\\n'
+                  p.write_text(s,encoding='utf-8')
+          print('Applied Kullerin Yemini v4.8 patch')
+          PY
+      - name: Validate game source and assets
+        working-directory: KULLERIN_YEMINI
+        run: python3 tools/check_game.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,9 +93,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Validate game source and assets
-        working-directory: KULLERIN_YEMINI
-        run: python3 tools/check_game.py
       - name: Build installable debug APK
         working-directory: KULLERIN_YEMINI
         run: gradle --no-daemon clean :app:assembleDebug
@@ -50,6 +104,6 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
-          name: KULLERIN-YEMINI-v4.7-debug-apk
+          name: KULLERIN-YEMINI-v4.8-debug-apk
           path: KULLERIN_YEMINI/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
