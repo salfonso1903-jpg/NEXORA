@@ -1,4 +1,4 @@
-name: Build Kullerin Yemini v4.8 APK
+name: Build Kullerin Yemini v4.9 APK
 on:
   push:
     branches:
@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download game source archive
         run: |
-          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uc9a0a700f6e3279086d536afeeb.dl.dropboxusercontent.com/cd/0/get/DOZRVOmsOjUy6TeqPtFS6ZwxKfWBwq7HU0amAXGLKedHMtBM7ffBHpwJPVqIhcRXuv8NW4noZvpgpBmayIO3HbpbhvCjgIPDxpiyv_hIEM9w5w3iRUXTLhiT2G3bAD3dtA-gOu9Ziac2melOivHifFqr6Ez4JGyY-O_rjkYzrxuz2A/file?c_luid=3101f471'
+          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uc9f7b37a89113f816fa584b5e34.dl.dropboxusercontent.com/cd/0/get/DOZx-g1sj-Y52uSmcv2LPhjyJowtWqyOuxUPXKh_7ld-7059RARaWlm4nizZrGYgF3eTEa4enZpPDOGvvB0dsLEdDkfqv2C_RRrsZgzQfcKBM_wZ_QoeE48VqYkVJ8blky80FY1TsH2gPCFJVVoYQUgpFdyzOUEheAbZ0kMyPYXGqg/file?c_luid=3101f471'
           mkdir -p /tmp/kullerin-yemini
           unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
       - name: Locate Android project
@@ -75,6 +75,9 @@ jobs:
                   p.write_text(s,encoding='utf-8')
           print('Applied Kullerin Yemini v4.8 patch')
           PY
+      - name: Apply v4.9 gameplay and character improvements
+        working-directory: KULLERIN_YEMINI
+        run: python3 tools/patch_v49.py
       - name: Validate game source and assets
         working-directory: KULLERIN_YEMINI
         run: python3 tools/check_game.py
@@ -103,6 +106,6 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
-          name: KULLERIN-YEMINI-v4.8-debug-apk
+          name: KULLERIN-YEMINI-v4.9-debug-apk
           path: KULLERIN_YEMINI/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
