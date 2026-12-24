@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download game source archive
         run: |
-          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://ucefac3ce219bf9c06a9ee20638b.dl.dropboxusercontent.com/cd/0/get/DOYDX_fPV9N8qUAq42LZohxC4IzJd0U2vsAb1Um24VVTTxhDuuX47xzGzh9F5SzpymCfNFKl6Rg_6rCAgktdXX4DExfl5eSeunViE5vXw4HPY9IrrKDAaksSvcEbthETmVRfqjEcGDsX7GyEx8FzS_5xweiQNtDMTh3Kfn0avaWBgg/file?c_luid=3101f471'
+          curl --fail --location --retry 2 --output /tmp/kullerin-yemini.zip 'https://uc5be6a2fcd01b097792dfda79a6.dl.dropboxusercontent.com/cd/0/get/DObJcqyvH-3T3ed9_LAxFAUgWRG0DWpO29s7C5PCSrObppTZloebo7W7fTo1XhKvUiemCQLPoxVnEipS5nn9aX09khZDlZVhnQIF5aDZLlGVZdosfLv8ndm8EK_e1GVGTuT8RAH8WG6cSd8HOE8u40CRqKLRe1deHRvZa_AVyq16Uw/file?c_luid=3101f471'
           mkdir -p /tmp/kullerin-yemini
           unzip -q /tmp/kullerin-yemini.zip -d /tmp/kullerin-yemini
       - name: Locate Android project
