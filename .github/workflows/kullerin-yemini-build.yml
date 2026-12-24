@@ -48,7 +48,6 @@ jobs:
               "let target=[player.x,1.0,player.z],camH=worldZone==='city'?6.0:worldZone==='villa'?5.8:worldZone==='hinterland'?7.0:5.3;":"let target=[player.x,1.0,player.z],camH=worldZone==='city'?4.0:worldZone==='villa'?3.8:worldZone==='hinterland'?4.4:3.55;",
               "version:47,meshes:":"version:48,meshes:",
               "version:47,rebelStage":"version:48,rebelStage",
-              "const data={version:47,":"const data={version:48,",
               "ÇEVRİMDIŞI SÜRÜM v3.1":"ÇEVRİMDIŞI SÜRÜM v4.8",
           }
           for old,new in repls.items():
