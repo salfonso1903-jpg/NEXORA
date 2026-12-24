@@ -96,7 +96,7 @@ s=s.replace(anchor2,detail)
 anchor3="draw(meshes.cyl,mul(T(0,-.015,0),S(18,.08,18)),C.sand,5);for(let i=-5;i<=5;i++){block(i*1.45,.02,9,.92,.08,.22,C.stone2);block(i*1.45,.02,-9,.92,.08,.22,C.stone2);}"
 replace(anchor3,anchor3+"\n // Three worn drill rings and chalked footwork lanes cut into the training sand.\n for(const r of [2.6,3.3,4.0])draw(meshes.ring,mul(T(0,.035,0),S(r,1,r)),[.38,.29,.19],5);\n for(let i=0;i<16;i++){const a=i*Math.PI/8;block(Math.cos(a)*3.45,.038,Math.sin(a)*3.45,.48,.018,.035,[.69,.56,.39],a,5);}")
 replace("for(let i=0;i<3;i++){let x=-3.5+i*3.5,z=2+Math.sin(elapsed*.45+i)*1.4;drawPedestrian(x,z,elapsed*4+i*2,[C.cloth,C.blue,C.red][i]);}","for(let i=0;i<3;i++){let x=-3.5+i*3.5,z=2+Math.sin(elapsed*.45+i)*1.2;drawLudusSparringNPC(x,z,elapsed*1.1+i*1.8,i);}")
-replace('ÇEVRİMDIŞI SÜRÜM v3.1 · SIRALI DÜŞMAN SALDIRI YAPAY ZEKÂSI','ÇEVRİMDIŞI SÜRÜM v4.9 · GELİŞTİRİLMİŞ GLADYATÖR MODELLERİ')
+s=s.replace('ÇEVRİMDIŞI SÜRÜM v4.8','ÇEVRİMDIŞI SÜRÜM v4.9 · GELİŞTİRİLMİŞ GLADYATÖR MODELLERİ').replace('ÇEVRİMDIŞI SÜRÜM v3.1','ÇEVRİMDIŞI SÜRÜM v4.9 · GELİŞTİRİLMİŞ GLADYATÖR MODELLERİ')
 replace('v3.1: v3.0 düşme animasyonu ve darbe fiziği korunur.','v4.9: Yakın kamera, gelişmiş yüz/giysi ayrıntıları ve silahlı talim animasyonları.')
 s=s.replace('version:48','version:49')
 s=s.replace("saveKey:'arena3d46'","saveKey:'arena3d49'")
